@@ -197,7 +197,7 @@ private:
     *
     * @return ID of the registered function.
     */
-   std::size_t Await(std::function<void()> fun, UniqueLock lock);
+   std::size_t Await(std::move_only_function<void()> fun, UniqueLock lock);
 
    /**
     * @brief Unregister an awaiting function.
@@ -450,8 +450,9 @@ private:
      details::WPromise<T>> CreateImpl(FUN&& func, ARGS&&... args);
 
    std::atomic<std::size_t> use_count_{0};
-   struct AwaitFunction : std::function<void()> {
-      std::size_t id_{0};
+   struct AwaitFunction {
+      mutable std::move_only_function<void()> func_;
+      std::size_t                             id_{0};
    };
    using Awaiter = std::variant<std::coroutine_handle<>, AwaitFunction>;
 

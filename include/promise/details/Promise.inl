@@ -29,6 +29,7 @@ SOFTWARE.
 
 #include <cassert>
 #include <exception>
+#include <functional>
 #include <utils/Scoped.h>
 
 namespace promise::details {
@@ -202,7 +203,7 @@ Promise<T, WITH_RESOLVER>::Await(std::coroutine_handle<> h, UniqueLock lock) {
  */
 template <class T, bool WITH_RESOLVER>
 std::size_t
-Promise<T, WITH_RESOLVER>::Await(std::function<void()> fun, UniqueLock lock) {
+Promise<T, WITH_RESOLVER>::Await(std::move_only_function<void()> fun, UniqueLock lock) {
    (void)lock;
    auto const id = ++use_count_;
    this->cv_.notify_all();
@@ -284,7 +285,7 @@ template <class FUN, class... ARGS>
 Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Then std::function shall have been explicitly specified."
+     "Then std::move_only_function shall have been explicitly specified."
    );
 
    if (std::unique_lock ulock{this->mutex_}; this->IsDone(ulock)) {
@@ -409,7 +410,7 @@ Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & {
          func     = std::forward<FUN>(func),
          resolve  = std::move(resolve),
          reject   = std::move(reject),
-         ... args = std::forward<ARGS>(args)] constexpr {
+         ... args = std::forward<ARGS>(args)] mutable constexpr {
            try {
               std::shared_lock lock{this->mutex_};
               auto const&      exception = this->GetException(lock);
@@ -468,7 +469,7 @@ template <class FUN, class... ARGS>
 Promise<T, WITH_RESOLVER>::Then(std::shared_ptr<Promise>&& self, FUN&& func, ARGS&&... args) && {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Then std::function shall have been explicitly specified."
+     "Then std::move_only_function shall have been explicitly specified."
    );
 
    assert(self);
@@ -493,7 +494,7 @@ template <class FUN, class... ARGS>
 Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Catch std::function shall have been explicitly specified."
+     "Catch std::move_only_function shall have been explicitly specified."
    );
 
    // Promise return type
@@ -703,7 +704,7 @@ template <class FUN, class... ARGS>
 Promise<T, WITH_RESOLVER>::Catch(std::shared_ptr<Promise>&& self, FUN&& func, ARGS&&... args) && {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Catch std::function shall have been explicitly specified."
+     "Catch std::move_only_function shall have been explicitly specified."
    );
 
    assert(self);
@@ -727,7 +728,7 @@ template <class FUN, class... ARGS>
 Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Finally std::function shall have been explicitly specified."
+     "Finally std::move_only_function shall have been explicitly specified."
    );
 
    auto apply_value = [](auto&& resolve, auto&& reject, auto&& func, auto&&... value) constexpr {
@@ -876,7 +877,7 @@ template <class FUN>
 Promise<T, WITH_RESOLVER>::Finally(std::shared_ptr<Promise>&& self, FUN&& func) && {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Finally std::function shall have been explicitly specified."
+     "Finally std::move_only_function shall have been explicitly specified."
    );
 
    assert(self);
@@ -1098,10 +1099,23 @@ Promise<T, WITH_RESOLVER>::Create(FUN&& func, ARGS&&... args) {
 
    if constexpr (!IS_FUNCTION<FUN> && function_constructible<FUN>) {
       return CreateImpl<RPROMISE>(
-        std::function{std::forward<FUN>(func)}, std::forward<ARGS>(args)...
+        std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
+        std::forward<ARGS>(args)...
       );
-   } else {
+   } else if constexpr (IS_MOVE_ONLY_FUNCTION<FUN>) {
+      static_assert(
+        !std::is_lvalue_reference_v<FUN>, "std::move_only_function cannot be passed as an lvalue"
+      );
       return CreateImpl<RPROMISE>(std::forward<FUN>(func), std::forward<ARGS>(args)...);
+   } else {
+      return CreateImpl<RPROMISE>(
+        std::move_only_function<signature_t<FUN>>{
+          [func = std::forward<FUN>(func)](auto&&... args) mutable {
+             return func(std::forward<decltype(args)>(args)...);
+          }
+        },
+        std::forward<ARGS>(args)...
+      );
    }
 }
 
@@ -1133,7 +1147,7 @@ constexpr std::conditional_t<
 Promise<T, WITH_RESOLVER>::CreateImpl(FUN&& func, ARGS&&... args) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Create std::function shall have been explicitly specified."
+     "Create std::move_only_function shall have been explicitly specified."
    );
    static_assert(
      IS_PROMISE_FUNCTION<FUN>,
@@ -1148,14 +1162,7 @@ Promise<T, WITH_RESOLVER>::CreateImpl(FUN&& func, ARGS&&... args) {
       explicit FunctionImpl(std::remove_cvref_t<FUN>&& value)
          : func_(std::move(value)) {}
 
-      /**
-       * @brief Construct a function holder from an lvalue callable.
-       * @param value Callable to store.
-       */
-      explicit FunctionImpl(std::remove_cvref_t<FUN> const& value)
-         : func_(value) {}
-
-      std::remove_cvref_t<FUN>             func_;
+      mutable std::remove_cvref_t<FUN>     func_;
       std::shared_ptr<promise::Resolve<T>> resolve_;
       std::shared_ptr<promise::Reject>     reject_;
    };

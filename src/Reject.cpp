@@ -24,12 +24,24 @@ SOFTWARE.
 
 #include "details/Reject.inl"
 
+#include <functional>
+
 namespace promise {
 
+/**
+ * @brief Create a shared Reject handle from a move-only reject callback.
+ *
+ * Uses a local make_shared enabler so construction stays compatible with
+ * std::make_shared while keeping Reject construction encapsulated.
+ *
+ * @param impl Move-only callback invoked when rejection is applied.
+ *
+ * @return Shared Reject instance owning the callback.
+ */
 std::shared_ptr<Reject>
-Reject::Create(std::function<bool(std::exception_ptr)> impl) {
+Reject::Create(std::move_only_function<bool(std::exception_ptr)> impl) {
    struct MakeSharedEnabler : public Reject {
-      MakeSharedEnabler(std::function<bool(std::exception_ptr)> impl)
+      MakeSharedEnabler(std::move_only_function<bool(std::exception_ptr)> impl)
          : Reject(std::move(impl)) {}
    };
    return std::make_shared<MakeSharedEnabler>(std::move(impl));

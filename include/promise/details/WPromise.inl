@@ -368,7 +368,8 @@ WPromise<T>::Then(this SELF&& self, FUN&& func, ARGS&&... args) {
 
    if constexpr (!IS_FUNCTION<FUN> && function_constructible<FUN>) {
       return std::forward<SELF>(self).ThenImpl(
-        std::function{std::forward<FUN>(func)}, std::forward<ARGS>(args)...
+        std::move_only_function<signature_t<FUN>>{std::forward<FUN>(func)},
+        std::forward<ARGS>(args)...
       );
    } else {
       return std::forward<SELF>(self).ThenImpl(
@@ -395,7 +396,7 @@ template <class FUN, class SELF, class... ARGS>
 WPromise<T>::ThenImpl(this SELF&& self, FUN&& func, ARGS&&... args) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Then std::function shall have been explicitly specified."
+     "Then std::move_only_function shall have been explicitly specified."
    );
    return std::visit(
      [&](auto&& details) constexpr {
@@ -434,7 +435,8 @@ WPromise<T>::Catch(this SELF&& self, FUN&& func, ARGS&&... args) {
 
    if constexpr (!IS_FUNCTION<FUN> && function_constructible<FUN>) {
       return std::forward<SELF>(self).CatchImpl(
-        std::function{std::forward<FUN>(func)}, std::forward<ARGS>(args)...
+        std::move_only_function<signature_t<FUN>>{std::forward<FUN>(func)},
+        std::forward<ARGS>(args)...
       );
    } else {
       return std::forward<SELF>(self).CatchImpl(
@@ -461,7 +463,7 @@ template <class FUN, class SELF, class... ARGS>
 WPromise<T>::CatchImpl(this SELF&& self, FUN&& func, ARGS&&... args) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Catch std::function shall have been explicitly specified."
+     "Catch std::move_only_function shall have been explicitly specified."
    );
    return std::visit(
      [&](auto&& details) constexpr {
@@ -497,7 +499,9 @@ WPromise<T>::Finally(this SELF&& self, FUN&& func) {
    // Normalize lambdas and functors into a single type to reduce instantiations
 
    if constexpr (!IS_FUNCTION<FUN> && function_constructible<FUN>) {
-      return std::forward<SELF>(self).FinallyImpl(std::function{std::forward<FUN>(func)});
+      return std::forward<SELF>(self).FinallyImpl(
+        std::move_only_function<signature_t<FUN>>{std::forward<FUN>(func)}
+      );
    } else {
       return std::forward<SELF>(self).FinallyImpl(std::forward<FUN>(func));
    }
@@ -519,7 +523,7 @@ template <class FUN, class SELF>
 WPromise<T>::FinallyImpl(this SELF&& self, FUN&& func) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
-     "Finally std::function shall have been explicitly specified."
+     "Finally std::move_only_function shall have been explicitly specified."
    );
    return std::visit(
      [&](auto&& details) constexpr {

@@ -27,6 +27,7 @@ SOFTWARE.
 #include "../core/helpers.h"
 
 #include "../core/core.h"
+#include "WPromise.inl"
 
 #include <sys/stat.h>
 #include <utils/Scoped.h>
@@ -49,10 +50,13 @@ SOFTWARE.
  * @return Constructed promise.
  */
 template <class FUN, class... ARGS>
-   requires(!promise::IS_FUNCTION<FUN> && promise::function_constructible<FUN>)
+   requires(!promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>)
 static constexpr auto
 MakePromise(FUN&& func, ARGS&&... args) {
-   return MakePromise(std::function{std::forward<FUN>(func)}, std::forward<ARGS>(args)...);
+   return MakePromise(
+     std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
+     std::forward<ARGS>(args)...
+   );
 }
 
 /**
@@ -311,7 +315,7 @@ Race(PROMISES&&... promise) {
 }  // namespace promise
 
 /**
- * @brief Build a Promise from a std::function.
+ * @brief Build a Promise from a std::move_only_function.
  *
  * @param func Callable returning a Promise or value.
  * @param args Arguments forwarded to the callable.
@@ -330,7 +334,7 @@ MakePromise(FUN&& func, ARGS&&... args) {
 }
 
 /**
- * @brief Build a Create Promise from a std::function.
+ * @brief Build a Create Promise from a std::move_only_function.
  *
  * @param func Callable returning a Promise or value.
  * @param args Arguments forwarded to the callable.
@@ -399,7 +403,7 @@ MakePromise(FUN&& func, ARGS&&... args) {
 }
 
 /**
- * @brief Build a resolver-style Promise from a std::function.
+ * @brief Build a resolver-style Promise from a std::move_only_function.
  *
  * @param func Callable returning a resolver-style Promise.
  * @param args Arguments forwarded to the callable.
@@ -427,12 +431,15 @@ MakeRPromise(FUN&& func, ARGS&&... args) {
  */
 template <class FUN, class... ARGS>
    requires(
-     !promise::IS_FUNCTION<FUN> && promise::function_constructible<FUN>
+     !promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>
      && promise::WITH_RESOLVER<FUN>
    )
 static constexpr auto
 MakeRPromise(FUN&& func, ARGS&&... args) {
-   return MakeRPromise(std::function{std::forward<FUN>(func)}, std::forward<ARGS>(args)...);
+   return MakeRPromise(
+     std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
+     std::forward<ARGS>(args)...
+   );
 }
 
 /**
