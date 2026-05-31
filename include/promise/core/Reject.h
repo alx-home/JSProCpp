@@ -29,6 +29,7 @@ SOFTWARE.
 #include <exception>
 #include <functional>
 #include <memory>
+#include <functional>
 
 namespace promise {
 
@@ -42,7 +43,7 @@ private:
     *
     * @param impl Callback invoked on reject.
     */
-   Reject(std::function<bool(std::exception_ptr)> impl);
+   Reject(std::move_only_function<bool(std::exception_ptr)> impl);
 
 public:
    /**
@@ -52,7 +53,7 @@ public:
     *
     * @return Shared reject handle.
     */
-   static std::shared_ptr<Reject> Create(std::function<bool(std::exception_ptr)> impl);
+   static std::shared_ptr<Reject> Create(std::move_only_function<bool(std::exception_ptr)> impl);
 
    /**
     * @brief Reject the promise with an exception.
@@ -100,8 +101,8 @@ public:
    operator bool() const;
 
 private:
-   std::function<bool(std::exception_ptr)> impl_;
-   mutable std::atomic<bool>               rejected_{false};
+   mutable std::move_only_function<bool(std::exception_ptr)> impl_;
+   mutable std::atomic<bool>                                 rejected_{false};
 };
 
 }  // namespace promise

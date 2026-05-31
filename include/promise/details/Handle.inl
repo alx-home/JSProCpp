@@ -80,7 +80,10 @@ template <class T, bool WITH_RESOLVER>
 constexpr void
 Handle<T, WITH_RESOLVER>::PromiseType::InitSuspend::await_resume() const noexcept(false) {
    if (!self_.resolver_) {
-      throw std::runtime_error("Promise with resolver must be created with MakePromise");
+      throw std::runtime_error(
+        "Promise with resolver must be created with promise helpers (MakePromise / MakeRPromise / "
+        "WPromise)"
+      );
    }
 }
 
@@ -314,7 +317,7 @@ Handle<T, WITH_RESOLVER>::OnResolved(this SELF&& self, std::unique_lock<std::sha
          } else {
             using AwaitFunction = typename details::Promise<T, WITH_RESOLVER>::AwaitFunction;
             assert(std::holds_alternative<AwaitFunction>(awaiter));
-            std::get<AwaitFunction>(awaiter)();
+            std::get<AwaitFunction>(awaiter).func_();
          }
       }
    }

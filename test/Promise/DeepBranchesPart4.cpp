@@ -1,5 +1,7 @@
 #include "../TestCommon.h"
 
+#include <memory>
+
 using Matrix = test_types::Matrix;
 
 TEST_CASE(
@@ -121,5 +123,95 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(TestHelper::UnregisterAwaitFunctionWithLockGuard(*pending, id));
       REQUIRE(TestHelper::Resolve(*pending, test_types::ValueFromInt<T>(125)));
       REQUIRE_FALSE(called);
+   });
+}
+
+TEMPLATE_LIST_TEST_CASE(
+  "TestHelper await registration supports move-only callbacks",
+  "[Promise][DeepBranches]",
+  Matrix::PromiseValueTypes
+) {
+   using T = TestType;
+   RunWithTimeout(2s, [&] {
+      auto pending = TestHelper::CreatePending<T, true>();
+
+      bool registered_called = false;
+      int  seen              = 0;
+
+      auto const first_id = TestHelper::RegisterAwaitFunction(
+        *pending, [payload = std::make_unique<int>(41), &registered_called, &seen]() mutable {
+           registered_called = true;
+           REQUIRE(payload != nullptr);
+           seen = *payload;
+           payload.reset();
+        }
+      );
+      REQUIRE(first_id == 1);
+
+      auto const second_id = TestHelper::RegisterAwaitFunction(
+        *pending, [payload = std::make_unique<int>(99)]() mutable {
+           payload.reset();
+           FAIL("unregistered move-only await callback must not run");
+        }
+      );
+      REQUIRE(second_id == 2);
+
+      REQUIRE(TestHelper::UnregisterAwaitFunction(*pending, second_id));
+      REQUIRE_FALSE(TestHelper::UnregisterAwaitFunction(*pending, second_id));
+
+      REQUIRE(TestHelper::Resolve(*pending, test_types::ValueFromInt<T>(3)));
+      REQUIRE(registered_called);
+      REQUIRE(seen == 41);
+   });
+}
+
+TEMPLATE_LIST_TEST_CASE(
+  "TestHelper lock_guard unregistration supports move-only callbacks",
+  "[Promise][DeepBranches]",
+  Matrix::PromiseValueTypes
+) {
+   using T = TestType;
+   RunWithTimeout(2s, [&] {
+      auto pending = TestHelper::CreatePending<T, true>();
+      bool called  = false;
+
+      auto const id = TestHelper::RegisterAwaitFunctionWithLockGuard(
+        *pending, [token = std::make_unique<int>(7), &called]() mutable {
+           called = token != nullptr && *token == 7;
+        }
+      );
+
+      REQUIRE(id == 1);
+      REQUIRE(TestHelper::UnregisterAwaitFunctionWithLockGuard(*pending, id));
+      REQUIRE(TestHelper::Resolve(*pending, test_types::ValueFromInt<T>(12)));
+      REQUIRE_FALSE(called);
+   });
+}
+
+TEMPLATE_LIST_TEST_CASE(
+  "TestHelper lock_guard registration executes move-only callbacks",
+  "[Promise][DeepBranches]",
+  Matrix::PromiseValueTypes
+) {
+   using T = TestType;
+   RunWithTimeout(2s, [&] {
+      auto pending = TestHelper::CreatePending<T, true>();
+
+      bool called = false;
+      int  seen   = 0;
+
+      auto const id = TestHelper::RegisterAwaitFunctionWithLockGuard(
+        *pending, [token = std::make_unique<int>(77), &called, &seen]() mutable {
+           called = true;
+           REQUIRE(token != nullptr);
+           seen = *token;
+           token.reset();
+        }
+      );
+
+      REQUIRE(id == 1);
+      REQUIRE(TestHelper::Resolve(*pending, test_types::ValueFromInt<T>(21)));
+      REQUIRE(called);
+      REQUIRE(seen == 77);
    });
 }

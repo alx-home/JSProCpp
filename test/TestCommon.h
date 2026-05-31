@@ -133,17 +133,17 @@ RequireException(std::exception_ptr const& exception) {
 template <class FUN>
 void
 RunWithTimeout(std::chrono::milliseconds timeout, FUN&& fun) {
-   std::promise<void> done;
-   auto               future = done.get_future();
-   std::exception_ptr test_exception{};
+   auto done           = std::make_shared<std::promise<void>>();
+   auto future         = done->get_future();
+   auto test_exception = std::make_shared<std::exception_ptr>();
 
-   std::thread worker([&] {
+   std::thread worker([done, test_exception, fun = std::decay_t<FUN>(fun)]() mutable {
       try {
          std::invoke(std::forward<FUN>(fun));
       } catch (...) {
-         test_exception = std::current_exception();
+         *test_exception = std::current_exception();
       }
-      done.set_value();
+      done->set_value();
    });
 
    if (future.wait_for(timeout) == std::future_status::timeout) {
@@ -153,8 +153,8 @@ RunWithTimeout(std::chrono::milliseconds timeout, FUN&& fun) {
    }
 
    worker.join();
-   if (test_exception) {
-      std::rethrow_exception(test_exception);
+   if (*test_exception) {
+      std::rethrow_exception(*test_exception);
    }
 }
 
@@ -230,7 +230,7 @@ struct Test {
    template <class T, bool WITH_RESOLVER>
    static std::size_t RegisterAwaitFunction(
      promise::details::Promise<T, WITH_RESOLVER>& promise,
-     std::function<void()>                        fun
+     std::move_only_function<void()>              fun
    ) {
       std::unique_lock lock{promise.mutex_};
       return promise.Await(std::move(fun), lock);
@@ -246,7 +246,7 @@ struct Test {
    template <class T, bool WITH_RESOLVER>
    static std::size_t RegisterAwaitFunctionWithLockGuard(
      promise::details::Promise<T, WITH_RESOLVER>& promise,
-     std::function<void()>                        fun
+     std::move_only_function<void()>              fun
    ) {
       std::lock_guard lock{promise.mutex_};
       return promise.Await(std::move(fun), lock);
@@ -354,18 +354,26 @@ struct Test {
    template <class T, bool WITH_RESOLVER, class FUN, class... ARGS>
    static auto
    Then(promise::details::Promise<T, WITH_RESOLVER>& promise, FUN&& func, ARGS&&... args) {
-      return promise.Then(std::function{std::forward<FUN>(func)}, std::forward<ARGS>(args)...);
+      return promise.Then(
+        std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
+        std::forward<ARGS>(args)...
+      );
    }
 
    template <class T, bool WITH_RESOLVER, class FUN, class... ARGS>
    static auto
    Catch(promise::details::Promise<T, WITH_RESOLVER>& promise, FUN&& func, ARGS&&... args) {
-      return promise.Catch(std::function{std::forward<FUN>(func)}, std::forward<ARGS>(args)...);
+      return promise.Catch(
+        std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
+        std::forward<ARGS>(args)...
+      );
    }
 
    template <class T, bool WITH_RESOLVER, class FUN>
    static auto Finally(promise::details::Promise<T, WITH_RESOLVER>& promise, FUN&& func) {
-      return promise.Finally(std::function{std::forward<FUN>(func)});
+      return promise.Finally(
+        std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)}
+      );
    }
 };
 }  // namespace promise

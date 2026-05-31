@@ -34,9 +34,9 @@ class Reject;
 }
 
 /**
- * @brief Build a Promise from a std::function.
+ * @brief Build a Promise from a std::move_only_function.
  *
- * @tparam FUN Function type (std::function).
+ * @tparam FUN Function type (std::move_only_function).
  *
  * @param func Callable that returns Promise<T>.
  * @param args Arguments forwarded to the callable.
@@ -49,7 +49,7 @@ template <class FUN, class... ARGS>
 MakePromise(FUN&& func, ARGS&&... args);
 
 /**
- * @brief Build a Create Promise from a std::function.
+ * @brief Build a Create Promise from a std::move_only_function.
  *
  * @param func Callable returning a Promise or value.
  * @param args Arguments forwarded to the callable.
@@ -72,14 +72,14 @@ MakePromise(FUN&& func, ARGS&&... args);
  * @return Constructed promise.
  */
 template <class FUN, class... ARGS>
-   requires(!promise::IS_FUNCTION<FUN> && promise::function_constructible<FUN>)
+   requires(!promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>)
 [[nodiscard("Either store this promise or call Detach()")]] static constexpr auto
 MakePromise(FUN&& func, ARGS&&... args);
 
 /**
- * @brief Build a resolver-style Promise from a std::function.
+ * @brief Build a resolver-style Promise from a std::move_only_function.
  *
- * @tparam FUN Function type (std::function).
+ * @tparam FUN Function type (std::move_only_function).
  * @param func Callable that returns Promise<T, true>.
  *
  * @param args Arguments forwarded to the callable (after resolver args).
@@ -102,7 +102,7 @@ template <class FUN, class... ARGS>
  */
 template <class FUN, class... ARGS>
    requires(
-     !promise::IS_FUNCTION<FUN> && promise::function_constructible<FUN>
+     !promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>
      && promise::WITH_RESOLVER<FUN>
    )
 [[nodiscard]] static constexpr auto MakeRPromise(FUN&& func, ARGS&&... args);

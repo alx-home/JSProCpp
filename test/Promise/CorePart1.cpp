@@ -2,6 +2,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <exception>
+#include <memory>
 
 TEMPLATE_LIST_TEST_CASE(
   "Then covers done and pending void/value combinations",
@@ -158,5 +159,87 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE_FALSE((*resolve_reject)(test_types::ValueFromInt<T>(2)));
       REQUIRE(async_finally_reject.Rejected());
       RequireException<TestError>(async_finally_reject.Exception());
+   });
+}
+
+TEMPLATE_LIST_TEST_CASE(
+  "Then Catch Finally support move-only continuations and forwarded move-only args",
+  "[Promise][Core]",
+  test_types::Matrix::PromiseValueTypes
+) {
+   using T = TestType;
+   RunWithTimeout(2s, [&] {
+      auto then_arg = std::make_unique<int>(5);
+
+      bool finally_called  = false;
+      int  finally_payload = 0;
+      auto resolved_pipeline =
+        Promise<T>::Resolve(test_types::ValueFromInt<T>(10))
+          .Then(
+            std::move_only_function<T(T const&, std::unique_ptr<int>)>{
+              [](T const& value, std::unique_ptr<int> delta) {
+                 REQUIRE(delta != nullptr);
+                 return test_types::BumpValue<T>(value, *delta);
+              }
+            },
+            std::move(then_arg)
+          )
+          .Catch(
+            std::move_only_function<T(TestError const&)>{
+              [fallback = std::make_unique<int>(1)](TestError const&) {
+                 REQUIRE(fallback != nullptr);
+                 return test_types::ValueFromInt<T>(*fallback);
+              }
+            }
+          )
+          .Finally(
+            std::move_only_function<void()>{
+              [token = std::make_unique<int>(77), &finally_called, &finally_payload]() mutable {
+                 finally_called = true;
+                 REQUIRE(token != nullptr);
+                 finally_payload = *token;
+                 token.reset();
+              }
+            }
+          );
+
+      REQUIRE(then_arg == nullptr);
+      REQUIRE(resolved_pipeline.Resolved());
+      REQUIRE(
+        resolved_pipeline.Value() == test_types::BumpValue<T>(test_types::ValueFromInt<T>(10), 5)
+      );
+      REQUIRE(finally_called);
+      REQUIRE(finally_payload == 77);
+
+      auto catch_arg             = std::make_unique<int>(33);
+      bool reject_finally_called = false;
+
+      auto recovered = Promise<T>::template Reject<TestError>("move-only catch")
+                         .Then(
+                           std::move_only_function<T(T const&, std::unique_ptr<int>)>{
+                             [](T const& value, std::unique_ptr<int> delta) {
+                                REQUIRE(delta != nullptr);
+                                return test_types::BumpValue<T>(value, *delta);
+                             }
+                           },
+                           std::make_unique<int>(99)
+                         )
+                         .Catch(
+                           std::move_only_function<T(TestError const&)>{
+                             [fallback = std::move(catch_arg)](TestError const& ex) {
+                                REQUIRE(std::string{ex.what()} == "move-only catch");
+                                REQUIRE(fallback != nullptr);
+                                return test_types::ValueFromInt<T>(*fallback);
+                             }
+                           }
+                         )
+                         .Finally(std::move_only_function<void()>{[&reject_finally_called]() {
+                            reject_finally_called = true;
+                         }});
+
+      REQUIRE(catch_arg == nullptr);
+      REQUIRE(recovered.Resolved());
+      REQUIRE(recovered.Value() == test_types::ValueFromInt<T>(33));
+      REQUIRE(reject_finally_called);
    });
 }

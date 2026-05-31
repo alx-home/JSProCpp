@@ -55,6 +55,11 @@ private:
 
 public:
    /**
+    * @brief Resolved value type exposed for type traits.
+    */
+   using TYPE = void;
+
+   /**
     * @brief Create a shared resolve handle for Promise<void>.
     *
     * @param resolver Shared resolver state.
@@ -96,6 +101,11 @@ private:
    Resolve(std::shared_ptr<Resolver<T>> resolver);
 
 public:
+   /**
+    * @brief Resolved value type exposed for type traits.
+    */
+   using TYPE = T;
+
    /**
     * @brief Create a shared resolve handle for Promise<T>.
     *
