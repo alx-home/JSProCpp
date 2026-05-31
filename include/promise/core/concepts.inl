@@ -24,12 +24,13 @@ SOFTWARE.
 
 #pragma once
 
+#include <utils/Concepts.h>
+
 #include <cassert>
 #include <functional>
 #include <optional>
 #include <tuple>
 #include <type_traits>
-#include <utility>
 #include <variant>
 
 namespace promise {
@@ -93,71 +94,8 @@ template <class FUN>
 static constexpr bool IS_FUNCTION =
   IsFunction<std::remove_cvref_t<FUN>>::value || IS_MOVE_ONLY_FUNCTION<FUN>;
 
-/**
- * @brief Extract a normalized function signature from callable types.
- *
- * The extracted signature is always represented as RETURN(ARGS...).
- */
-template <class T>
-struct Signature;
-
-/**
- * @brief Signature passthrough for plain function types.
- */
-template <class T, class... ARGS>
-struct Signature<T(ARGS...)> {
-   using type = T(ARGS...);
-};
-
-/**
- * @brief Signature extraction for function pointers.
- */
-template <class T, class... ARGS>
-struct Signature<T (*)(ARGS...)> {
-   using type = T(ARGS...);
-};
-
-/**
- * @brief Signature extraction for function references.
- */
-template <class T, class... ARGS>
-struct Signature<T (&)(ARGS...)> {
-   using type = T(ARGS...);
-};
-
-/**
- * @brief Signature extraction for callable objects exposing operator().
- *
- * Resolves the operator() member pointer first, then reuses member-function
- * specializations below.
- */
-template <class T>
-   requires requires { &T::operator(); }
-struct Signature<T> {
-   using type = typename Signature<decltype(&T::operator())>::type;
-};
-
-/**
- * @brief Signature extraction for non-const member function pointers.
- */
-template <class OBJ, class RETURN, class... ARGS>
-struct Signature<RETURN (OBJ::*)(ARGS...)> {
-   using type = RETURN(ARGS...);
-};
-
-/**
- * @brief Signature extraction for const member function pointers.
- */
-template <class OBJ, class RETURN, class... ARGS>
-struct Signature<RETURN (OBJ::*)(ARGS...) const> {
-   using type = RETURN(ARGS...);
-};
-
-/**
- * @brief Get the signature of a callable.
- */
 template <class FUN>
-using signature_t = typename Signature<std::remove_cvref_t<FUN>>::type;
+using signature_t = alx::utils::signature_t<FUN>;
 
 /**
  * @brief Check if a type can be constructed into a std::move_only_function.
@@ -805,5 +743,33 @@ struct CRefOrVoid<void> {
  */
 template <class T>
 using cref_or_void_t = typename CRefOrVoid<T>::type;
+
+/**
+ * @brief Helper template to extract const reference or void.
+ *
+ * For non-void types, extracts T const&. For void types, returns void.
+ */
+template <class T>
+struct RefOrVoid {
+   using type = T&;
+};
+
+/**
+ * @brief Specialization for void type.
+ *
+ * For void types, returns void instead of void&.
+ */
+template <>
+struct RefOrVoid<void> {
+   using type = void;
+};
+
+/**
+ * @brief Alias to a reference for non-void types, or void for void.
+ *
+ * @tparam T Value type.
+ */
+template <class T>
+using ref_or_void_t = typename RefOrVoid<T>::type;
 
 }  // namespace promise

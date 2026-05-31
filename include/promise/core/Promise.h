@@ -146,7 +146,14 @@ private:
     *
     * @return Resolved value for non-void promises.
     */
-   cref_or_void_t<T> await_resume() noexcept(false);
+   cref_or_void_t<T> await_resume() const noexcept(false);
+
+   /**
+    * @brief Resume the await and return the resolved value or throw.
+    *
+    * @return Resolved value for non-void promises.
+    */
+   ref_or_void_t<T> await_resume() noexcept(false);
 
    /**
     * @brief Start a resolver-less promise.

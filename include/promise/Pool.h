@@ -25,12 +25,15 @@ SOFTWARE.
 #pragma once
 
 #include "core.h"
+#include "utils/Concepts.h"
 
 #include <utils/Pool.h>
+#include <functional>
 #include <optional>
 #include <type_traits>
 #include <utility>
 #include <chrono>
+#include <variant>
 
 namespace promise {
 
@@ -52,6 +55,55 @@ public:
 
    using ::Pool<false, SIZE>::Stop;
    using ::Pool<false, SIZE>::ThreadIds;
+
+   /** @brief Dispatch a function to be executed on the pool's thread, returning a promise for its
+    * result.
+    *
+    * @tparam FUN Type of the function to be executed.
+    * @param func Function to be executed.
+    * @param until Optional time point until which the function should be executed. If not provided,
+    * executes as soon as possible.
+    * @return Promise that resolves with the function's return value or rejects if the queue is
+    * stopped.
+    */
+   template <class FUN>
+      requires(promise::weak_function_constructible<FUN>)
+   [[nodiscard]] auto Dispatch(
+     FUN&& func,
+     typename std::optional<std::variant<typename Pool::time_point, typename Pool::duration>>
+       until = std::nullopt
+   ) const noexcept {
+      auto dispatch = [this, func = std::forward<FUN>(func)](
+                        std::optional<typename Pool::time_point> until
+                      ) constexpr mutable {
+         if constexpr (promise::IS_FUNCTION<FUN> && !IS_MOVE_ONLY_FUNCTION<FUN>) {
+            return DispatchImpl(
+              std::move_only_function<promise::signature_t<FUN>>{
+                [func = std::move(func)](auto&&... args) mutable {
+                   return func(std::forward<decltype(args)>(args)...);
+                }
+              },
+              until
+            );
+         } else if constexpr (IS_MOVE_ONLY_FUNCTION<FUN>) {
+            return DispatchImpl(std::move(func), until);
+         } else {
+            return DispatchImpl(
+              std::move_only_function<promise::signature_t<FUN>>{std::move(func)}, until
+            );
+         }
+      };
+
+      if (until) {
+         if (std::holds_alternative<typename Pool::time_point>(*until)) {
+            return dispatch(std::get<typename Pool::time_point>(*until));
+         } else {
+            return dispatch(steady_clock::now() + std::get<typename Pool::duration>(*until));
+         }
+      } else {
+         return dispatch(std::nullopt);
+      }
+   }
 
    /**
     * @brief Dispatch a function to be executed on the pool's thread, returning a promise for its
@@ -87,7 +139,6 @@ public:
 
       return std::move(promise);
    };
-
    /** @brief Dispatch a function to be executed on the pool's thread after a certain delay,
     * returning a promise for its result.
     *
@@ -100,6 +151,7 @@ public:
       return Dispatch(steady_clock::now() + delay);
    };
 
+private:
    /** @brief Dispatch a function to be executed on the pool's thread, returning a promise for its
     * result.
     *
@@ -111,8 +163,8 @@ public:
     * stopped.
     */
    template <class RETURN>
-   [[nodiscard]] WPromise<RETURN> Dispatch(
-     std::function<RETURN()>&&                func,
+   [[nodiscard]] WPromise<RETURN> DispatchImpl(
+     std::move_only_function<RETURN()>&&      func,
      std::optional<typename Pool::time_point> until = std::nullopt
    ) const noexcept {
       auto [promise, resolve, reject] = Promise<RETURN>::Create();
@@ -154,14 +206,14 @@ public:
     * stopped.
     */
    template <class RETURN>
-   [[nodiscard]] auto Dispatch(
-     std::function<void(Resolve<RETURN> const&, Reject const&)>&& func,
-     std::optional<typename Pool::time_point>                     until = std::nullopt
+   [[nodiscard]] auto DispatchImpl(
+     std::move_only_function<void(Resolve<RETURN> const&, Reject const&)>&& func,
+     std::optional<typename Pool::time_point>                               until = std::nullopt
    ) const noexcept {
       auto [promise, resolve, reject] = Promise<RETURN>::Create();
       if (
         auto [dispatched, func2] = ::Pool<false, SIZE>::Dispatch(
-          [resolve = std::move(resolve), reject, func = std::move(func)]() {
+          [resolve = std::move(resolve), reject, func = std::move(func)] mutable {
              try {
                 func(*resolve, *reject);
              } catch (...) {
@@ -179,43 +231,6 @@ public:
       }
 
       return std::move(promise);
-   }
-
-   /** @brief Dispatch a function to be executed on the pool's thread, returning a promise for its
-    * result.
-    *
-    * @tparam FUN Type of the function to be executed.
-    * @param func Function to be executed.
-    * @param until Optional time point until which the function should be executed. If not provided,
-    * executes as soon as possible.
-    * @return Promise that resolves with the function's return value or rejects if the queue is
-    * stopped.
-    */
-   template <class FUN>
-      requires(promise::function_constructible<FUN>)
-   [[nodiscard]] auto Dispatch(
-     FUN&&                                             func,
-     typename std::optional<typename Pool::time_point> until = std::nullopt
-   ) const noexcept {
-      if constexpr (promise::IS_FUNCTION<FUN>) {
-         return Dispatch(std::forward<FUN>(func), until);
-      } else {
-         return Dispatch(std::function{std::forward<FUN>(func)}, until);
-      }
-   }
-
-   /** @brief Dispatch a function to be executed on the pool's thread after a certain delay,
-    * returning a promise for its result.
-    *
-    * @tparam FUN Type of the function to be executed.
-    * @param func Function to be executed.
-    * @param delay Delay after which the function should be executed.
-    * @return Promise that resolves with the function's return value or rejects if the queue is
-    * stopped.
-    */
-   template <class FUN>
-   [[nodiscard]] auto Dispatch(FUN&& func, typename Pool::duration delay) const noexcept {
-      return Dispatch(std::forward<FUN>(func), steady_clock::now() + delay);
    }
 };
 

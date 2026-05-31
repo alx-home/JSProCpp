@@ -165,10 +165,28 @@ WPromise<T>::Awaitable::await_suspend(std::coroutine_handle<> h) const {
  * @warning Throws if the promise was rejected.
  */
 template <class T>
-T
+cref_or_void_t<T>
 WPromise<T>::Awaitable::await_resume() const noexcept(false) {
    return std::visit(
      [](auto const& details) constexpr -> cref_or_void_t<T> {
+        assert(details);
+        return details->await_resume();
+     },
+     details_
+   );
+}
+
+/**
+ * @brief Resume the await and return the resolved value or throw.
+ *
+ * @return Resolved value for non-void promises.
+ * @warning Throws if the promise was rejected.
+ */
+template <class T>
+ref_or_void_t<T>
+WPromise<T>::Awaitable::await_resume() noexcept(false) {
+   return std::visit(
+     [](auto const& details) constexpr -> ref_or_void_t<T> {
         assert(details);
         return details->await_resume();
      },
@@ -250,6 +268,30 @@ template <class...>
 WPromise<T>::Value() const noexcept {
    return std::visit(
      [](auto const& details) constexpr -> cref_or_void_t<T> {
+        assert(details);
+        std::shared_lock lock{details->mutex_};
+
+        assert(details->IsDone(lock));
+        return details->GetValue(lock);
+     },
+     details_
+   );
+}
+
+/**
+ * @brief Get the resolved value (valid only when done and resolved).
+ *
+ * @return Resolved value.
+ *
+ * @warning Undefined if called before resolution.
+ */
+template <class T>
+template <class...>
+   requires(!std::is_void_v<T>)
+[[nodiscard]] ref_or_void_t<T>
+WPromise<T>::Value() noexcept {
+   return std::visit(
+     [](auto const& details) constexpr -> ref_or_void_t<T> {
         assert(details);
         std::shared_lock lock{details->mutex_};
 

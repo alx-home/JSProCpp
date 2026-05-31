@@ -144,7 +144,15 @@ public:
        * @return Resolved value for non-void promises.
        * @warning Throws if the promise was rejected.
        */
-      T await_resume() const noexcept(false);
+      cref_or_void_t<T> await_resume() const noexcept(false);
+
+      /**
+       * @brief Resume the await and return the resolved value or throw.
+       *
+       * @return Resolved value for non-void promises.
+       * @warning Throws if the promise was rejected.
+       */
+      ref_or_void_t<T> await_resume() noexcept(false);
 
    private:
       Details details_;
@@ -195,6 +203,17 @@ public:
    template <class...>
       requires(!std::is_void_v<T>)
    [[nodiscard]] cref_or_void_t<T> Value() const noexcept;
+
+   /**
+    * @brief Get the resolved value (valid only when done and resolved).
+    *
+    * @return Resolved value.
+    *
+    * @warning Undefined if called before resolution.
+    */
+   template <class...>
+      requires(!std::is_void_v<T>)
+   [[nodiscard]] ref_or_void_t<T> Value() noexcept;
 
    /**
     * @brief Get the stored exception (valid when rejected).

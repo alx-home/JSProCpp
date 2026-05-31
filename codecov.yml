@@ -1,3 +1,20 @@
 ignore:
-  - "test/*"
-  
+  - "test/**"
+
+coverage:
+  status:
+    project:
+      default:
+        paths:
+          - "src/"
+          - "include/"
+    patch:
+      default:
+        paths:
+          - "src/"
+          - "include/"
+
+comment:
+  paths:
+    - "src/"
+    - "include/"

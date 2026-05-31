@@ -111,6 +111,27 @@ Promise<T, WITH_RESOLVER>::await_suspend(std::coroutine_handle<> h) {
  */
 template <class T, bool WITH_RESOLVER>
 cref_or_void_t<T>
+Promise<T, WITH_RESOLVER>::await_resume() const noexcept(false) {
+   std::shared_lock lock{this->mutex_};
+
+   if (auto const& exception = this->GetException(lock); exception) {
+      std::rethrow_exception(exception);
+   }
+
+   if constexpr (IS_VOID) {
+      assert(this->IsResolved(lock));
+   } else {
+      return this->GetValue(lock);
+   }
+}
+
+/**
+ * @brief Resume the await and return the resolved value or throw.
+ *
+ * @return Resolved value for non-void promises.
+ */
+template <class T, bool WITH_RESOLVER>
+ref_or_void_t<T>
 Promise<T, WITH_RESOLVER>::await_resume() noexcept(false) {
    std::shared_lock lock{this->mutex_};
 
