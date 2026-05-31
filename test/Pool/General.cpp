@@ -77,14 +77,14 @@ TEST_CASE("Pool callback Dispatch overload and functor dispatch", "[Pool]") {
 
       promise::Pool<8> pool{"callback-overload"};
 
-      auto success = pool.Dispatch<int>(
-        ReturnCallback{[](Resolve<int> const& resolve, Reject const&) { REQUIRE(resolve(33)); }}
-      );
+      auto success = pool.Dispatch(ReturnCallback{[](Resolve<int> const& resolve, Reject const&) {
+         REQUIRE(resolve(33));
+      }});
       success.WaitDone();
       REQUIRE(success.Resolved());
       REQUIRE(success.Value() == 33);
 
-      auto throwing = pool.Dispatch<int>(ReturnCallback{[](Resolve<int> const&, Reject const&) {
+      auto throwing = pool.Dispatch(ReturnCallback{[](Resolve<int> const&, Reject const&) {
          throw TestError{"callback throw"};
       }});
       throwing.WaitDone();
@@ -98,9 +98,9 @@ TEST_CASE("Pool callback Dispatch overload and functor dispatch", "[Pool]") {
 
       pool.Stop();
 
-      auto stopped = pool.Dispatch<int>(
-        ReturnCallback{[](Resolve<int> const& resolve, Reject const&) { (void)resolve; }}
-      );
+      auto stopped = pool.Dispatch(ReturnCallback{[](Resolve<int> const& resolve, Reject const&) {
+         (void)resolve;
+      }});
       stopped.WaitDone();
       REQUIRE(stopped.Rejected());
       RequireException<QueueStopped>(stopped.Exception());
@@ -121,6 +121,13 @@ TEST_CASE("Pool delay overload wrappers keep behavior", "[Pool]") {
       delayed_value.WaitDone();
       REQUIRE(delayed_value.Resolved());
       REQUIRE(delayed_value.Value() == 42);
+
+      std::function<int()> until_fun = [] { return 24; };
+      auto                 until_value =
+        pool.Dispatch(std::move(until_fun), std::chrono::steady_clock::now() + 1ms);
+      until_value.WaitDone();
+      REQUIRE(until_value.Resolved());
+      REQUIRE(until_value.Value() == 24);
 
       auto delayed_lambda = pool.Dispatch([] { return 11; }, 1ms);
       delayed_lambda.WaitDone();

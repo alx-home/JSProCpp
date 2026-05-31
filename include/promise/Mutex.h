@@ -28,7 +28,7 @@ SOFTWARE.
 
 #include <shared_mutex>
 #include <memory>
-#include <optional>
+#include <functional>
 
 namespace promise {
 
@@ -101,8 +101,19 @@ private:
  */
 class LockGuard {
 public:
-   /** @brief Constructs a deferred lock from a shared lock on the Mutex's mutex. */
-   explicit LockGuard(Mutex& mutex);
+   using UnlockCallback = std::move_only_function<void(Mutex&) noexcept>;
+
+   /** @brief Constructs a LockGuard associated with a Mutex without acquiring the lock.
+    *
+    * @param mutex The mutex to associate with this guard.
+    * @param unlock Non-throwing callback used by Unlock() and the destructor to release the
+    * mutex. This callback can implement a custom release strategy, for example by dispatching the
+    * unlock operation to another thread.
+    *
+    * @note This callback must not throw. The non-throwing requirement is encoded by the callback
+    * type.
+    */
+   LockGuard(Mutex& mutex, UnlockCallback unlock = {});
 
    /** @brief Creates a LockGuard and acquires the mutex.
     *
@@ -110,10 +121,11 @@ public:
     * @param defer_lock - If true, the LockGuard will be created without acquiring the lock. The
     *                         caller must call Lock() to acquire the mutex.
     *                   - If false (default), the LockGuard will acquire the lock upon creation.
-    * @return A promise that resolves to a shared pointer to the created LockGuard once the mutex is
-    * acquired.
+    * @param unlock Non-throwing callback used to release the mutex.
+    * @return A promise that resolves to the created LockGuard once the mutex is acquired.
     */
-   static WPromise<std::shared_ptr<LockGuard>> Create(Mutex& mutex, bool defer_lock = false);
+   static WPromise<LockGuard>
+   Create(Mutex& mutex, bool defer_lock = false, UnlockCallback unlock = {});
 
    LockGuard(LockGuard const&)            = delete;
    LockGuard& operator=(LockGuard const&) = delete;
@@ -162,6 +174,9 @@ private:
    bool own_lock_{false};
    /** @brief Pointer to the associated Mutex. */
    Mutex* mutex_;
+
+   /** @brief Callback used to release the mutex, called by Unlock() and the destructor. */
+   UnlockCallback unlock_;
 
    friend class Mutex;
 };

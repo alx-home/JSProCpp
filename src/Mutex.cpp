@@ -28,7 +28,7 @@ SOFTWARE.
 
 #include <cassert>
 #include <memory>
-#include <optional>
+#include <functional>
 
 namespace promise {
 
@@ -86,9 +86,16 @@ Mutex::OwnsLock() const {
    return resolve_ != nullptr;
 }
 
-/** @brief Constructs a deferred lock from a shared lock on the Mutex's mutex. */
-LockGuard::LockGuard(Mutex& mutex)
-   : mutex_(&mutex) {}
+/** @brief Constructs a LockGuard associated with a Mutex without acquiring the lock.
+ *
+ * @param mutex The mutex to associate with this guard.
+ * @param unlock Non-throwing callback used by Unlock() and the destructor to release the mutex.
+ * This callback can implement a custom release strategy, for example by dispatching the unlock
+ * operation to another thread.
+ */
+LockGuard::LockGuard(Mutex& mutex, UnlockCallback unlock)
+   : mutex_(&mutex)
+   , unlock_(std::move(unlock)) {}
 
 /** @brief Creates a LockGuard and acquires the mutex.
  *
@@ -96,16 +103,15 @@ LockGuard::LockGuard(Mutex& mutex)
  * @param defer_lock - If true, the LockGuard will be created without acquiring the lock. The
  *                         caller must call Lock() to acquire the mutex.
  *                   - If false (default), the LockGuard will acquire the lock upon creation.
- * @return A promise that resolves to a shared pointer to the created LockGuard once the mutex is
- * acquired.
+ * @return A promise that resolves to the created LockGuard once the mutex is acquired.
  */
-WPromise<std::shared_ptr<LockGuard>>
-LockGuard::Create(Mutex& mutex, bool defer_lock) {
-   return [&mutex, defer_lock] -> Promise<std::shared_ptr<LockGuard>> {
-      auto lock = std::make_shared<LockGuard>(mutex);
+WPromise<LockGuard>
+LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) {
+   return [&mutex, defer_lock, unlock = std::move(unlock)]() mutable -> Promise<LockGuard> {
+      auto lock = LockGuard(mutex, std::move(unlock));
 
       if (!defer_lock) {
-         co_await lock->Lock();
+         co_await lock.Lock();
       }
       co_return lock;
    };
@@ -119,9 +125,11 @@ LockGuard::Create(Mutex& mutex, bool defer_lock) {
  */
 LockGuard::LockGuard(LockGuard&& right) noexcept
    : own_lock_(right.own_lock_)
-   , mutex_(right.mutex_) {
+   , mutex_(right.mutex_)
+   , unlock_(std::move(right.unlock_)) {
    right.own_lock_ = false;
    right.mutex_    = nullptr;
+   right.unlock_   = nullptr;
 }
 
 /** @brief Move assignment operator for LockGuard.
@@ -137,13 +145,19 @@ LockGuard::operator=(LockGuard&& right) noexcept {
    if (this != &right) {
       if (own_lock_) {
          assert(mutex_);
-         mutex_->UnLock();
+         if (unlock_) {
+            unlock_(*mutex_);
+         } else {
+            mutex_->UnLock();
+         }
       }
 
       own_lock_       = right.own_lock_;
       mutex_          = right.mutex_;
+      unlock_         = std::move(right.unlock_);
       right.own_lock_ = false;
       right.mutex_    = nullptr;
+      right.unlock_   = nullptr;
    }
 
    return *this;
@@ -153,7 +167,12 @@ LockGuard::operator=(LockGuard&& right) noexcept {
 LockGuard::~LockGuard() {
    if (own_lock_) {
       assert(mutex_);
-      mutex_->UnLock();
+
+      if (unlock_) {
+         unlock_(*mutex_);
+      } else {
+         mutex_->UnLock();
+      }
    }
 }
 
@@ -166,7 +185,12 @@ LockGuard::Unlock() {
    assert(own_lock_);
    assert(mutex_);
    own_lock_ = false;
-   mutex_->UnLock();
+
+   if (unlock_) {
+      unlock_(*mutex_);
+   } else {
+      mutex_->UnLock();
+   }
 }
 
 /** @brief Checks if the LockGuard currently owns the lock.

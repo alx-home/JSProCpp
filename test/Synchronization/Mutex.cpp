@@ -191,6 +191,207 @@ TEST_CASE(
    });
 }
 
+TEST_CASE("LockGuard Unlock uses custom unlock callback", "[Synchronization][Mutex][LockGuard]") {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      std::atomic<int>   unlock_calls{0};
+      promise::LockGuard owner{mutex, [&](promise::Mutex& lock_mutex) noexcept {
+                                  unlock_calls.fetch_add(1);
+                                  lock_mutex.UnLock();
+                               }};
+      promise::LockGuard waiter{mutex};
+
+      auto owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+      REQUIRE(owner.OwnsLock());
+
+      auto waiter_lock = waiter.Lock();
+      REQUIRE_FALSE(waiter_lock.Done());
+
+      owner.Unlock();
+      REQUIRE(unlock_calls.load() == 1);
+
+      waiter_lock.WaitDone();
+      REQUIRE(waiter_lock.Done());
+      REQUIRE(waiter.OwnsLock());
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "LockGuard Unlock callback can dispatch unlock on another thread",
+  "[Synchronization][Mutex][LockGuard][Concurrent]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+
+      std::thread             dispatch_thread;
+      std::condition_variable cv;
+      std::mutex              cv_mutex;
+      bool                    waiting       = false;
+      std::atomic<bool>       unlock_called = false;
+
+      promise::LockGuard owner{mutex, [&](promise::Mutex& lock_mutex) noexcept {
+                                  dispatch_thread = std::thread([&] {
+                                     {
+                                        std::unique_lock<std::mutex> lock(cv_mutex);
+                                        waiting = true;
+                                        cv.notify_all();
+                                        cv.wait(lock, [&] { return !waiting; });
+                                     }
+                                     unlock_called = true;
+                                     lock_mutex.UnLock();
+                                  });
+                               }};
+      promise::LockGuard waiter{mutex};
+
+      auto owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      auto waiter_lock = waiter.Lock();
+      REQUIRE_FALSE(waiter_lock.Done());
+
+      auto waiter_task = WPromise{[&]() -> Promise<void> { co_await waiter_lock; }};
+      REQUIRE_FALSE(waiter_task.Done());
+
+      owner.Unlock();
+      {
+         std::unique_lock<std::mutex> lock(cv_mutex);
+         cv.wait(lock, [&waiting] { return waiting; });
+         REQUIRE_FALSE(unlock_called);
+         REQUIRE_FALSE(waiter_task.Done());
+         REQUIRE(waiting);
+         waiting = false;
+         cv.notify_all();
+      }
+
+      waiter_task.WaitDone();
+      REQUIRE(unlock_called);
+      REQUIRE(waiter_task.Done());
+      REQUIRE(waiter_task.Resolved());
+      REQUIRE(waiter.OwnsLock());
+
+      if (dispatch_thread.joinable()) {
+         dispatch_thread.join();
+      }
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "LockGuard destructor uses custom unlock callback",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex   mutex;
+      std::atomic<int> unlock_calls{0};
+      auto             waiter_lock = WPromise<void>::Resolve();
+
+      promise::LockGuard waiter{mutex};
+
+      {
+         promise::LockGuard owner{mutex, [&](promise::Mutex& lock_mutex) noexcept {
+                                     unlock_calls.fetch_add(1);
+                                     lock_mutex.UnLock();
+                                  }};
+
+         auto owner_lock = owner.Lock();
+         REQUIRE(owner_lock.Done());
+         REQUIRE(owner.OwnsLock());
+
+         waiter_lock = waiter.Lock();
+         REQUIRE_FALSE(waiter_lock.Done());
+      }
+
+      REQUIRE(unlock_calls.load() == 1);
+
+      waiter_lock.WaitDone();
+      REQUIRE(waiter_lock.Done());
+      REQUIRE(waiter.OwnsLock());
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "LockGuard Create forwards custom unlock callback",
+  "[Synchronization][Mutex][LockGuard][Create]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex   mutex;
+      std::atomic<int> unlock_calls{0};
+
+      auto created =
+        promise::LockGuard::Create(mutex, false, [&](promise::Mutex& lock_mutex) noexcept {
+           unlock_calls.fetch_add(1);
+           lock_mutex.UnLock();
+        });
+      created.WaitDone();
+
+      REQUIRE(created.Done());
+      REQUIRE(created.Resolved());
+      REQUIRE(created.Value().OwnsLock());
+
+      created.Value().Unlock();
+      REQUIRE(unlock_calls.load() == 1);
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "LockGuard move assignment preserves source unlock callback",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex   mutex_a;
+      promise::Mutex   mutex_b;
+      std::atomic<int> unlock_a_calls{0};
+      std::atomic<int> unlock_b_calls{0};
+
+      promise::LockGuard target{mutex_a, [&](promise::Mutex& lock_mutex) noexcept {
+                                   unlock_a_calls.fetch_add(1);
+                                   lock_mutex.UnLock();
+                                }};
+      promise::LockGuard source{mutex_b, [&](promise::Mutex& lock_mutex) noexcept {
+                                   unlock_b_calls.fetch_add(1);
+                                   lock_mutex.UnLock();
+                                }};
+
+      auto target_lock = target.Lock();
+      auto source_lock = source.Lock();
+      REQUIRE(target_lock.Done());
+      REQUIRE(source_lock.Done());
+      REQUIRE(mutex_a.OwnsLock());
+      REQUIRE(mutex_b.OwnsLock());
+
+      target = std::move(source);
+
+      REQUIRE(unlock_a_calls.load() == 1);
+      REQUIRE_FALSE(mutex_a.OwnsLock());
+      REQUIRE(target.OwnsLock());
+      REQUIRE_FALSE(source.OwnsLock());
+
+      promise::LockGuard waiter_b{mutex_b};
+      auto               waiter_b_lock = waiter_b.Lock();
+      REQUIRE_FALSE(waiter_b_lock.Done());
+
+      target.Unlock();
+      REQUIRE(unlock_b_calls.load() == 1);
+
+      waiter_b_lock.WaitDone();
+      REQUIRE(waiter_b_lock.Done());
+      REQUIRE(waiter_b.OwnsLock());
+
+      waiter_b.Unlock();
+      REQUIRE_FALSE(mutex_b.OwnsLock());
+   });
+}
+
 TEST_CASE(
   "LockGuard Create acquires lock by default",
   "[Synchronization][Mutex][LockGuard][Create]"
@@ -203,11 +404,10 @@ TEST_CASE(
 
       REQUIRE(created.Done());
       REQUIRE(created.Resolved());
-      REQUIRE(created.Value());
-      REQUIRE(created.Value()->OwnsLock());
+      REQUIRE(created.Value().OwnsLock());
       REQUIRE(mutex.OwnsLock());
 
-      created.Value()->Unlock();
+      created.Value().Unlock();
       REQUIRE_FALSE(mutex.OwnsLock());
    });
 }
@@ -224,17 +424,16 @@ TEST_CASE(
 
       REQUIRE(created.Done());
       REQUIRE(created.Resolved());
-      REQUIRE(created.Value());
-      REQUIRE_FALSE(created.Value()->OwnsLock());
+      REQUIRE_FALSE(created.Value().OwnsLock());
       REQUIRE_FALSE(mutex.OwnsLock());
 
-      auto lock = created.Value()->Lock();
+      auto lock = created.Value().Lock();
       lock.WaitDone();
       REQUIRE(lock.Done());
-      REQUIRE(created.Value()->OwnsLock());
+      REQUIRE(created.Value().OwnsLock());
       REQUIRE(mutex.OwnsLock());
 
-      created.Value()->Unlock();
+      created.Value().Unlock();
       REQUIRE_FALSE(mutex.OwnsLock());
    });
 }
@@ -259,11 +458,10 @@ TEST_CASE(
       created.WaitDone();
       REQUIRE(created.Done());
       REQUIRE(created.Resolved());
-      REQUIRE(created.Value());
-      REQUIRE(created.Value()->OwnsLock());
+      REQUIRE(created.Value().OwnsLock());
       REQUIRE(mutex.OwnsLock());
 
-      created.Value()->Unlock();
+      created.Value().Unlock();
       REQUIRE_FALSE(mutex.OwnsLock());
    });
 }
