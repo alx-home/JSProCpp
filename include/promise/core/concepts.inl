@@ -418,7 +418,8 @@ static constexpr bool IS_WPROMISE = IsWPromise<std::remove_cvref_t<FUN>>::value;
  * @tparam FUN Type to check.
  */
 template <class FUN>
-static constexpr bool IS_PROMISE_FUNCTION = IS_PROMISE<FUN> && !IS_WPROMISE<FUN>;
+static constexpr bool IS_PROMISE_FUNCTION =
+  IS_PROMISE<FUN> && !IS_WPROMISE<return_or_void_t<std::remove_cvref_t<FUN>>>;
 
 /**
  * @brief Get the raw return type of a callable.

@@ -822,12 +822,12 @@ IPromise<T, WITH_RESOLVER>::operator()(
 template <class T, bool WITH_RESOLVER>
 IPromise<T, WITH_RESOLVER>::IPromise(Details::handle_type handle)
    : WPromise<T>{[&handle]() constexpr {
-      struct MakeUniqueFriend : Details {
-         MakeUniqueFriend(Details::handle_type handle)
+      struct MakeSharedFriend : Details {
+         MakeSharedFriend(Details::handle_type handle)
             : Details(std::move(handle)) {}
       };
 
-      return std::make_unique<MakeUniqueFriend>(std::move(handle));
+      return std::make_shared<MakeSharedFriend>(std::move(handle));
    }()} {}
 
 /**

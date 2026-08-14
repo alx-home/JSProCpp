@@ -1217,7 +1217,7 @@ Promise<T, WITH_RESOLVER>::CreateImpl(FUN&& func, ARGS&&... args) {
    }();
 
    {
-      using PromisePtr = std::shared_ptr<Promise<T, WITH_RESOLVER>>;
+      using PromisePtr = std::shared_ptr<typename return_t<FUN>::Details>;
       assert(std::holds_alternative<PromisePtr>(promise.details_));
       assert(std::get<PromisePtr>(promise.details_));
 
