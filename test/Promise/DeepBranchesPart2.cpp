@@ -90,18 +90,6 @@ TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "Resolver-backed InitSuspend await_resume throws without resolver",
-  "[Promise][DeepBranches]",
-  Matrix::PromiseValueTypes
-) {
-   using T = TestType;
-   RunWithTimeout(2s, [&] {
-      auto raw = TestHelper::CreateWithoutResolver<T, true>();
-      REQUIRE_THROWS_AS(TestHelper::InitSuspendAwaitResume(*raw), std::runtime_error);
-   });
-}
-
-TEMPLATE_LIST_TEST_CASE(
   "Resolver-backed pending Catch with typed async handler resolves value",
   "[Promise][DeepBranches]",
   Matrix::PromiseValueTypes

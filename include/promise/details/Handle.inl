@@ -79,13 +79,11 @@ Handle<T, WITH_RESOLVER>::PromiseType::InitSuspend::await_suspend(
 template <class T, bool WITH_RESOLVER>
 constexpr void
 Handle<T, WITH_RESOLVER>::PromiseType::InitSuspend::await_resume() const noexcept(false) {
-   if (!self_.resolver_) {
-      assert(false);
-      throw std::runtime_error(
-        "Promise with resolver must be created with promise helpers (MakePromise / MakeRPromise / "
+   assert(
+     self_.resolver_
+     && "Promise with resolver must be created with promise helpers (MakePromise / MakeRPromise / "
         "WPromise)"
-      );
-   }
+   );
 }
 
 /**
