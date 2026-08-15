@@ -15,6 +15,25 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 
+option(JSPROCPP_FETCH_CPPCORO "Fetch cppcoro for benchmark comparison tests" ON)
+option(
+   JSPROCPP_CPPCORO_USE_CLANG_SHIM
+   "Use local shim for <experimental/coroutine> when building cppcoro with clang-cl"
+   ON
+)
+set(
+   JSPROCPP_CPPCORO_GIT_REPOSITORY
+   "https://github.com/lewissbaker/cppcoro.git"
+   CACHE STRING
+   "Git repository used to fetch cppcoro"
+)
+set(
+   JSPROCPP_CPPCORO_GIT_TAG
+   "master"
+   CACHE STRING
+   "Git tag or branch used to fetch cppcoro"
+)
+
 # Test executable
 file(GLOB_RECURSE JSPROCPP_TEST_SOURCES CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/Promise/*.cpp"
@@ -33,6 +52,66 @@ target_include_directories(JSProCpp_test PRIVATE
 target_link_libraries(JSProCpp_test PRIVATE
    alx-home::jsprocpp
    Catch2::Catch2WithMain
+)
+
+set(JSPROCPP_HAS_CPPCORO_BENCHMARK_VALUE 0)
+
+if(JSPROCPP_FETCH_CPPCORO)
+   FetchContent_Declare(
+      cppcoro
+      GIT_REPOSITORY ${JSPROCPP_CPPCORO_GIT_REPOSITORY}
+      GIT_TAG ${JSPROCPP_CPPCORO_GIT_TAG}
+   )
+
+   FetchContent_GetProperties(cppcoro)
+
+   if(NOT cppcoro_POPULATED)
+      FetchContent_Populate(cppcoro)
+   endif()
+
+   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND JSPROCPP_CPPCORO_USE_CLANG_SHIM)
+      target_include_directories(JSProCpp_test PRIVATE
+         ${CMAKE_CURRENT_SOURCE_DIR}/shims
+      )
+   endif()
+
+   target_include_directories(JSProCpp_test PRIVATE
+      ${cppcoro_SOURCE_DIR}/include
+      ${cppcoro_SOURCE_DIR}/lib
+   )
+
+   set(JSPROCPP_HAS_CPPCORO_BENCHMARK_VALUE 1)
+
+   set(JSPROCPP_CPPCORO_SOURCE
+      ${cppcoro_SOURCE_DIR}/lib/static_thread_pool.cpp
+      ${cppcoro_SOURCE_DIR}/lib/auto_reset_event.cpp
+      ${cppcoro_SOURCE_DIR}/lib/lightweight_manual_reset_event.cpp
+      ${cppcoro_SOURCE_DIR}/lib/spin_mutex.cpp
+      ${cppcoro_SOURCE_DIR}/lib/spin_wait.cpp
+      ${cppcoro_SOURCE_DIR}/lib/win32.cpp
+   )
+   target_sources(JSProCpp_test PRIVATE
+      ${JSPROCPP_CPPCORO_SOURCE}
+   )
+
+   if(MSVC)
+      # Use standard-compatible coroutine mode to avoid disabling <coroutine>.
+      target_compile_options(JSProCpp_test PRIVATE /await:strict)
+   endif()
+
+   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      set_source_files_properties(${JSPROCPP_CPPCORO_SOURCE} PROPERTIES
+         COMPILE_OPTIONS "-clang:-Wno-gnu-anonymous-struct;-clang:-Wno-nested-anon-types"
+      )
+   endif()
+
+   if(WIN32)
+      target_link_libraries(JSProCpp_test PRIVATE synchronization)
+   endif()
+endif()
+
+target_compile_definitions(JSProCpp_test PRIVATE
+   JSPROCPP_HAS_CPPCORO_BENCHMARK=${JSPROCPP_HAS_CPPCORO_BENCHMARK_VALUE}
 )
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
