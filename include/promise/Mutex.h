@@ -101,6 +101,9 @@ private:
  */
 class LockGuard {
 public:
+   /**
+    * @brief Non-throwing callback used to release a mutex.
+    */
    using UnlockCallback = std::move_only_function<void(Mutex&) noexcept>;
 
    /** @brief Constructs a LockGuard associated with a Mutex without acquiring the lock.
