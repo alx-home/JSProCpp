@@ -1,7 +1,7 @@
 {
    "sonarlint.connectedMode.project": {
       "connectionId": "https-sonarqube-alex-home-fr",
-      "projectKey": "alx-home_promise_4d0d1d2f-bd15-4ba9-8b0e-1b25f4b783ce"
+      "projectKey": "alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17"
    },
    "sonarlint.pathToCompileCommands": "${workspaceFolder}/build/compile_commands.json",
    "testMate.cpp.debug.configTemplate": {
@@ -35,27 +35,59 @@
                   "description": "${relDirpath}",
                   "groupByTags": {
                      "tags": [
-                        ["Synchronization"],
-                        ["Pool"],
-                        ["Resolver"],
-                        ["MessageQueue"],
-                        ["Promise"]
+                        [
+                           "Synchronization"
+                        ],
+                        [
+                           "Pool"
+                        ],
+                        [
+                           "Resolver"
+                        ],
+                        [
+                           "MessageQueue"
+                        ],
+                        [
+                           "Promise"
+                        ]
                      ],
                      "label": "${tags}",
                      "groupUngroupedTo": "Other",
                      "groupByTags": {
                         "tags": [
-                           ["Mutex"],
-                           ["LockGuard"],
-                           ["CVPromise"],
-                           ["StatePromise"],
-                           ["Core"],
-                           ["Chains"],
-                           ["Branches"],
-                           ["DeepBranches"],
-                           ["RValue"],
-                           ["UnitTest"],
-                           ["Scenario"]
+                           [
+                              "Mutex"
+                           ],
+                           [
+                              "LockGuard"
+                           ],
+                           [
+                              "CVPromise"
+                           ],
+                           [
+                              "StatePromise"
+                           ],
+                           [
+                              "Core"
+                           ],
+                           [
+                              "Chains"
+                           ],
+                           [
+                              "Branches"
+                           ],
+                           [
+                              "DeepBranches"
+                           ],
+                           [
+                              "RValue"
+                           ],
+                           [
+                              "UnitTest"
+                           ],
+                           [
+                              "Scenario"
+                           ]
                         ],
                         "label": "${tags}",
                         "groupUngroupedTo": "Misc"
@@ -66,7 +98,9 @@
          }
       }
    ],
-   "coverage-gutters.coverageFileNames": ["build/gcov/coverage.xml"],
+   "coverage-gutters.coverageFileNames": [
+      "build/gcov/coverage.xml"
+   ],
    "coverage-gutters.showGutterCoverage": true,
    "files.insertFinalNewline": true,
    "files.trimFinalNewlines": true
