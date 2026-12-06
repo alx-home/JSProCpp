@@ -18,7 +18,7 @@ FetchContent_MakeAvailable(Catch2)
 option(JSPROCPP_FETCH_CPPCORO "Fetch cppcoro for benchmark comparison tests" ON)
 option(
    JSPROCPP_CPPCORO_USE_CLANG_SHIM
-   "Use local shim for <experimental/coroutine> when building cppcoro with clang-cl"
+   "Use local shim for <experimental/coroutine> with compilers that only provide <coroutine>"
    ON
 )
 set(
@@ -69,7 +69,7 @@ if(JSPROCPP_FETCH_CPPCORO)
       FetchContent_Populate(cppcoro)
    endif()
 
-   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND JSPROCPP_CPPCORO_USE_CLANG_SHIM)
+   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND JSPROCPP_CPPCORO_USE_CLANG_SHIM)
       target_include_directories(JSProCpp_test PRIVATE
          ${CMAKE_CURRENT_SOURCE_DIR}/shims
       )

@@ -350,7 +350,7 @@ jobs:
 
   windows-release-clang-cl:
     name: Windows Release with clang-cl
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 20
     permissions:
       contents: read
