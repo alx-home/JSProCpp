@@ -80,6 +80,11 @@ if(JSPROCPP_FETCH_CPPCORO)
       target_compile_definitions(JSProCpp_test PRIVATE
          CPPCORO_COMPILER_SUPPORTS_SYMMETRIC_TRANSFER=1
       )
+
+      # cppcoro uses std::exchange without including <utility>.
+      set_source_files_properties(${cppcoro_SOURCE_DIR}/lib/static_thread_pool.cpp PROPERTIES
+         COMPILE_OPTIONS "-include;utility"
+      )
    endif()
 
    target_include_directories(JSProCpp_test PRIVATE
@@ -95,7 +100,6 @@ if(JSPROCPP_FETCH_CPPCORO)
       ${cppcoro_SOURCE_DIR}/lib/lightweight_manual_reset_event.cpp
       ${cppcoro_SOURCE_DIR}/lib/spin_mutex.cpp
       ${cppcoro_SOURCE_DIR}/lib/spin_wait.cpp
-      ${cppcoro_SOURCE_DIR}/lib/win32.cpp
    )
    target_sources(JSProCpp_test PRIVATE
       ${JSPROCPP_CPPCORO_SOURCE}
@@ -113,6 +117,9 @@ if(JSPROCPP_FETCH_CPPCORO)
    endif()
 
    if(WIN32)
+      target_sources(JSProCpp_test PRIVATE
+         ${cppcoro_SOURCE_DIR}/lib/win32.cpp
+      )
       target_link_libraries(JSProCpp_test PRIVATE synchronization)
    endif()
 endif()
