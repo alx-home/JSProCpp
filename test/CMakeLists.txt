@@ -75,6 +75,13 @@ if(JSPROCPP_FETCH_CPPCORO)
       )
    endif()
 
+   if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      # cppcoro predates GCC's standard coroutine support and only detects Clang.
+      target_compile_definitions(JSProCpp_test PRIVATE
+         CPPCORO_COMPILER_SUPPORTS_SYMMETRIC_TRANSFER=1
+      )
+   endif()
+
    target_include_directories(JSProCpp_test PRIVATE
       ${cppcoro_SOURCE_DIR}/include
       ${cppcoro_SOURCE_DIR}/lib
