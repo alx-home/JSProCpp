@@ -382,17 +382,32 @@ jobs:
           # Check annotations can be read without the job log, so a failure here stays diagnosable
           # from the outside instead of showing up as a bare exit code.
           annotate() {
-            echo "::error title=$1::$(head -c 4000 "$2" | sed -e 's/%/%25/g' -e 's/\r//g' |
-              awk '{ printf "%s%%0A", $0 }')"
+            detail=$(head -c 4000 "$2" 2> /dev/null | sed -e 's/%/%25/g' -e 's/\r//g' |
+              awk '{ printf "%s%%0A", $0 }')
+            echo "::error title=$1::${detail:-no output captured}"
           }
 
           echo "vm.mmap_rnd_bits=$(cat /proc/sys/vm/mmap_rnd_bits)"
 
-          # Listing the tests only initialises the sanitizer runtime, so it separates a start-up
-          # abort from a test that actually ran and failed.
+          # The runner starts this file with `bash -eo pipefail`, so errexit is active no matter what
+          # is set above, and it aborts the step on the first non-zero status - before any of the
+          # diagnostics below can run. Everything that has to inspect a status runs after `set +e`.
+          set +e
+
           startup_log="$RUNNER_TEMP/sanitizer-startup.log"
           test_exe=$(find build-san/test -maxdepth 1 -type f -name JSProCpp_test | head -n 1)
-          if [ -n "$test_exe" ] && ! runner "$test_exe" --list-tests > /dev/null 2> "$startup_log"; then
+          if [ -z "$test_exe" ]; then
+            find build-san -maxdepth 3 -name 'JSProCpp_test*' > "$startup_log" 2>&1
+            cat "$startup_log"
+            annotate "Test executable was not built" "$startup_log"
+            exit 1
+          fi
+
+          # Listing the tests only initialises the sanitizer runtime, so it separates a start-up
+          # abort from a test that actually ran and failed.
+          runner "$test_exe" --list-tests > /dev/null 2> "$startup_log"
+          if [ $? -ne 0 ]; then
+            cat "$startup_log"
             annotate "Sanitizer runtime cannot start" "$startup_log"
             exit 1
           fi
@@ -400,10 +415,12 @@ jobs:
           tests_log="$RUNNER_TEMP/tests.log"
           # Keep the per-test timeout below the 10 minute step budget: a hung test is then
           # reported by ctest (and annotated) instead of being killed with the whole step.
-          runner ctest --test-dir build-san --output-on-failure --timeout 540 2>&1 | tee "$tests_log"
+          # --no-tests=error keeps an empty test list from passing as a green run.
+          runner ctest --test-dir build-san --output-on-failure --no-tests=error --timeout 540 2>&1 |
+            tee "$tests_log"
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            annotate "Test run failed" "$tests_log"
+            annotate "Test run failed (ctest exited $status)" "$tests_log"
             exit "$status"
           fi
 
