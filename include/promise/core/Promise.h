@@ -71,9 +71,9 @@ template <class T, bool WITH_RESOLVER>
 class Promise
    : public Handle<T, WITH_RESOLVER>
    , public std::enable_shared_from_this<Promise<T, WITH_RESOLVER>>
-#ifdef PROMISE_MEMCHECK
+#ifdef JSPROCPP_MEMCHECK
    , public Refcount
-#endif  // PROMISE_MEMCHECK
+#endif  // JSPROCPP_MEMCHECK
 {
 public:
    /** @brief Coroutine promise_type produced by this details implementation. */
@@ -145,6 +145,9 @@ private:
     * @brief Resume the await and return the resolved value or throw.
     *
     * @return Resolved value for non-void promises.
+    *
+    * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged, so its
+    *         original dynamic type is preserved. Nothing is thrown for a resolved promise.
     */
    cref_or_void_t<T> await_resume() const noexcept(false);
 
@@ -152,6 +155,9 @@ private:
     * @brief Resume the await and return the resolved value or throw.
     *
     * @return Resolved value for non-void promises.
+    *
+    * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged, so its
+    *         original dynamic type is preserved. Nothing is thrown for a resolved promise.
     */
    ref_or_void_t<T> await_resume() noexcept(false);
 
@@ -215,6 +221,19 @@ private:
     * @return True if the function was unregistered.
     */
    bool UnAwait(std::size_t id, UniqueLock lock);
+
+   /**
+    * @brief Record that no external handle is left to await this promise.
+    *
+    * Wakes any thread parked in WaitAwaited() so helpers that wait for an awaiter (for example
+    * `Pool::Dispatch`) cannot block forever when the returned handle is dropped.
+    *
+    * Reports an error-level diagnostic through `promise::Log` when the promise had never been
+    * awaited, because that almost always means the caller dropped a handle it meant to keep, or
+    * forgot `Detach()` for a fire-and-forget chain. The default sink asserts on error-level
+    * messages.
+    */
+   void Abandon() noexcept;
 
    /**
     * @brief Get the number of awaiters currently waiting on this promise.

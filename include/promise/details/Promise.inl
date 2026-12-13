@@ -26,6 +26,7 @@ SOFTWARE.
 
 #include "../core/Promise.h"
 #include "../core/concepts.inl"
+#include "../Log.h"
 
 #include <cassert>
 #include <exception>
@@ -44,7 +45,7 @@ template <class T, bool WITH_RESOLVER>
 Promise<T, WITH_RESOLVER>::Promise(handle_type handle)
    : Handle<T, WITH_RESOLVER>(std::move(handle))
 //
-#ifdef PROMISE_MEMCHECK
+#ifdef JSPROCPP_MEMCHECK
    , Refcount(this)
 #endif
 {
@@ -108,6 +109,9 @@ Promise<T, WITH_RESOLVER>::await_suspend(std::coroutine_handle<> h) {
  * @brief Resume the await and return the resolved value or throw.
  *
  * @return Resolved value for non-void promises.
+ *
+ * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged, so its
+ *         original dynamic type is preserved.
  */
 template <class T, bool WITH_RESOLVER>
 cref_or_void_t<T>
@@ -129,6 +133,9 @@ Promise<T, WITH_RESOLVER>::await_resume() const noexcept(false) {
  * @brief Resume the await and return the resolved value or throw.
  *
  * @return Resolved value for non-void promises.
+ *
+ * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged, so its
+ *         original dynamic type is preserved.
  */
 template <class T, bool WITH_RESOLVER>
 ref_or_void_t<T>
@@ -264,6 +271,32 @@ Promise<T, WITH_RESOLVER>::UnAwait(std::size_t id, UniqueLock lock) {
    }
 
    return false;
+}
+
+/**
+ * @brief Record that no external handle is left to await this promise.
+ */
+template <class T, bool WITH_RESOLVER>
+void
+Promise<T, WITH_RESOLVER>::Abandon() noexcept {
+   // A promise that was already awaited by somebody (use_count_ > 0) may legitimately have other
+   // handles alive, so the diagnostic is only emitted when nobody ever awaited it.
+   bool const never_awaited = (use_count_.load() == 0);
+
+   {
+      std::scoped_lock lock{this->mutex_};
+      this->abandoned_ = true;
+   }
+
+   this->cv_.notify_all();
+
+   if (never_awaited) {
+      LogError(
+        "a promise handle was destroyed while the promise was still pending and had never been "
+        "awaited; this usually means the handle was dropped instead of being stored or awaited, "
+        "or that Detach() was omitted for an intentional fire-and-forget chain"
+      );
+   }
 }
 
 /**

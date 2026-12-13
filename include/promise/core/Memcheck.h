@@ -33,7 +33,7 @@ SOFTWARE.
 
 namespace promise {
 
-#ifdef PROMISE_MEMCHECK
+#ifdef JSPROCPP_MEMCHECK
 /**
  * @brief Helper for memory leak detection in debug mode.
  *
@@ -41,7 +41,7 @@ namespace promise {
  */
 struct Refcount {
    static std::atomic<std::size_t> counter;
-#   ifdef PROMISE_MEMCHECK_FULL
+#   ifdef JSPROCPP_MEMCHECK_FULL
    /**
     * @brief Set of active promise pointers for detailed leak reporting.
     */
@@ -67,9 +67,9 @@ struct Refcount {
     */
    ~Refcount();
 };
-#endif  // PROMISE_MEMCHECK
+#endif  // JSPROCPP_MEMCHECK
 
-#ifdef PROMISE_MEMCHECK
+#ifdef JSPROCPP_MEMCHECK
 namespace mmchk {
 struct Check {
    Check() = default;
@@ -94,6 +94,6 @@ struct Check {
  * @return Scope guard that checks for memory leaks on destruction.
  */
 [[nodiscard]] mmchk::Check Memcheck();
-#endif  // PROMISE_MEMCHECK
+#endif  // JSPROCPP_MEMCHECK
 
 }  // namespace promise

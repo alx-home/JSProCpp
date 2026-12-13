@@ -28,6 +28,7 @@ SOFTWARE.
 #include "Resolver.h"
 
 #include <utils/Scoped.h>
+#include <atomic>
 #include <cassert>
 #include <condition_variable>
 #include <coroutine>
@@ -65,7 +66,7 @@ protected:
    /** @brief Promise implementation type (resolver-based or resolver-less). */
    using Promise = details::IPromise<T, WITH_RESOLVER>;
    /** @brief Value promise base class type. */
-   using ValuePromise = ValuePromise<T>;
+   using ValuePromise = promise::ValuePromise<T>;
    /** @brief Lock guard type for shared mutex synchronization. */
    using Locker = std::unique_lock<std::shared_mutex>;
 
@@ -152,6 +153,10 @@ protected:
          /**
           * @brief Complete initial suspend and attach a resolver.
           * @note Best practice: create resolver promises via MakePromise/MakeRPromise.
+          *
+          * @throws Nothing. The specifier is part of the coroutine protocol; the only failure mode
+          *         is a debug assertion when the promise was not created through
+          *         MakePromise/MakeRPromise/WPromise.
           */
          constexpr void await_resume() const noexcept(false);
       };
@@ -334,6 +339,9 @@ protected:
     * WITH_RESOLVER is true.
     */
    std::shared_ptr<Resolver<T>> resolver_{nullptr};
+
+   /** @brief Set once no external handle can await this promise anymore. */
+   std::atomic<bool> abandoned_{false};
 
 public:
    /** @brief Promise implementation interface. */

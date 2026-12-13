@@ -47,7 +47,7 @@ public:
     * stopped.
     */
    template <class... ARGS>
-   [[nodiscard]] WPromise<void> Ensure(ARGS&&... args) const noexcept {
+   [[nodiscard]] WPromise<void> Ensure(ARGS&&... args) const {
       return Dispatch(std::forward<ARGS>(args)...);
    }
 

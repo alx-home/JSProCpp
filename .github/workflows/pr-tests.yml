@@ -1,5 +1,14 @@
 name: PR Tests
 
+# Trust model
+# ------------
+# - pull_request only. Never add pull_request_target / workflow_run: those run with repository
+#   secrets while executing code from the PR.
+# - Fork PRs get a read-only token and no secrets. Everything that needs credentials or write
+#   access is additionally gated on `head.repo.fork == false`, i.e. it only ever runs for branches
+#   that already require write access to this repository.
+# - Actions are pinned to full commit SHAs, and checkouts disable credential persistence.
+
 on:
   pull_request:
     branches:
@@ -61,6 +70,9 @@ jobs:
       - name: Build tests
         run: cmake --build build --target JSProCpp_test --config Debug
 
+      - name: Build examples
+        run: cmake --build build --target jsprocpp_example_quick_start jsprocpp_example_error_handling jsprocpp_example_pool_dispatch jsprocpp_example_async_primitives --config Debug
+
       - name: Run tests
         timeout-minutes: 1
         run: ctest --test-dir build --output-on-failure
@@ -105,7 +117,7 @@ jobs:
             coverage/*
 
       - name: Upload coverage to Codecov
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false }}
+        if: ${{ github.repository == 'alx-home/JSProCpp' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false && github.actor != 'dependabot[bot]' }}
         uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -115,9 +127,13 @@ jobs:
   deploy-coverage:
     name: Deploy PR Coverage to GitHub Pages
     needs: promise-tests
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false }}
+    # Same-repository branches only (fork PRs are excluded), and only for the canonical repository.
+    # Gates the elevated token (pages / id-token / pull-requests) this job needs.
+    if: ${{ github.repository == 'alx-home/JSProCpp' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Deployment environment protection rules apply on top of the job guard.
+    environment: github-pages
     permissions:
       pages: write
       id-token: write
@@ -137,10 +153,12 @@ jobs:
 
       # Move into a PR-specific folder
       - name: Prepare PR folder
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          mkdir -p public/pr-${{ github.event.pull_request.number }}
-          cp -r coverage/html/* public/pr-${{ github.event.pull_request.number }}/
+          mkdir -p "public/pr-${PR_NUMBER}"
+          cp -r coverage/html/* "public/pr-${PR_NUMBER}/"
 
       # Upload to GitHub Pages
       - name: Upload Pages artifact
@@ -160,6 +178,15 @@ jobs:
           LINE=$(grep "lines:" coverage/summary.txt | awk '{print $2}')
           FUNCTION=$(grep "functions:" coverage/summary.txt | awk '{print $2}')
           BRANCH=$(grep "branches:" coverage/summary.txt | awk '{print $2}')
+
+          # summary.txt comes from the PR build artifact; only accept numeric values before they
+          # are published as outputs (and echoed into a bot comment).
+          for value in "$LINE" "$FUNCTION" "$BRANCH"; do
+            case "$value" in
+              ''|*[!0-9.]*) echo "Unexpected coverage value: ${value}"; exit 1 ;;
+            esac
+          done
+
           echo "line=$LINE" >> "$GITHUB_OUTPUT"
           echo "function=$FUNCTION" >> "$GITHUB_OUTPUT"
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"

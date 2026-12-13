@@ -60,6 +60,9 @@ jobs:
       - name: Build tests
         run: cmake --build build --target JSProCpp_test --config Debug
 
+      - name: Build examples
+        run: cmake --build build --target jsprocpp_example_quick_start jsprocpp_example_error_handling jsprocpp_example_pool_dispatch jsprocpp_example_async_primitives --config Debug
+
       - name: Upload configured build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -73,6 +76,10 @@ jobs:
 
   test-coverage:
     name: Test, coverage and analyze
+    # This job consumes SONAR_* and CODECOV_TOKEN secrets plus a write-capable Pages deploy, so it
+    # only runs on the canonical repository. The workflow trigger is push/tag/workflow_dispatch,
+    # none of which an external contributor can reach.
+    if: github.repository == 'alx-home/JSProCpp'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -296,6 +303,119 @@ jobs:
           if-no-files-found: error
           path: release-artifacts/
 
+  linux-sanitizers:
+    name: Linux ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    # Non-blocking until the first clean run has been triaged; promote to blocking afterwards.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ASan + UBSan
+            flags: -fsanitize=address,undefined
+          - name: TSan
+            flags: -fsanitize=thread
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc-14 g++-14
+
+      - name: Configure with ${{ matrix.name }}
+        run: >-
+          cmake
+          -S .
+          -B build-san
+          -G Ninja
+          -DCMAKE_C_COMPILER=gcc-14
+          -DCMAKE_CXX_COMPILER=g++-14
+          -DCMAKE_BUILD_TYPE=Debug
+          -DJSPROCPP_BUILD_TESTS=ON
+          -DJSPROCPP_BUILD_EXAMPLES=ON
+          -DJSPROCPP_FETCH_CPPCORO=OFF
+          -DCMAKE_CXX_FLAGS="${{ matrix.flags }} -fno-omit-frame-pointer -g"
+          -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.flags }}"
+          -DCMAKE_SHARED_LINKER_FLAGS="${{ matrix.flags }}"
+
+      - name: Build
+        run: cmake --build build-san --config Debug
+
+      - name: Run tests
+        timeout-minutes: 10
+        env:
+          TSAN_OPTIONS: halt_on_error=0
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: ctest --test-dir build-san --output-on-failure --timeout 120
+
+  windows-tests-msvc:
+    name: Windows Debug with cl.exe (tests + examples)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Ensure Ninja
+        shell: powershell
+        run: |
+          # Ninja ships with the hosted Windows images; only fall back to Chocolatey when missing,
+          # so CI does not pull a mutable community package on every run.
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+             choco install -y ninja --no-progress
+          }
+          ninja --version
+
+      - name: Configure (Ninja + MSVC)
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
+          if not defined VSINSTALL (
+            echo Visual Studio not found
+            exit /b 1
+          )
+          call "%VSINSTALL%\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake -S . -B build-msvc -G "Ninja" ^
+            -DCMAKE_C_COMPILER=cl.exe ^
+            -DCMAKE_CXX_COMPILER=cl.exe ^
+            -DCMAKE_BUILD_TYPE=Debug ^
+            -DJSPROCPP_BUILD_TESTS=ON ^
+            -DJSPROCPP_BUILD_EXAMPLES=ON ^
+            -DJSPROCPP_FETCH_CPPCORO=OFF
+
+      - name: Build tests and examples
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
+          call "%VSINSTALL%\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake --build build-msvc --config Debug
+
+      - name: Run tests
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
+          call "%VSINSTALL%\VC\Auxiliary\Build\vcvarsall.bat" x64
+          ctest --test-dir build-msvc --output-on-failure --timeout 120
+
   windows-release-clang-cl:
     name: Windows Release with clang-cl
     runs-on: windows-2022
@@ -309,11 +429,22 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install Ninja and LLVM
-        run: |
-          choco install -y ninja
-          choco install -y llvm
+      - name: Ensure Ninja and LLVM
         shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          # Ninja and LLVM ship with the hosted Windows images; only fall back to Chocolatey when
+          # missing, so CI does not pull mutable community packages on every run.
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+             choco install -y ninja --no-progress
+          }
+          if (-not (Test-Path "C:\Program Files\LLVM\bin\clang-cl.exe")) {
+             choco install -y llvm --no-progress
+          }
+          "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $env:Path = "C:\Program Files\LLVM\bin;$env:Path"
+          ninja --version
+          clang-cl --version
 
       - name: Verify clang-cl
         run: clang-cl --version
@@ -358,9 +489,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Install Ninja
-        run: choco install -y ninja
+      - name: Ensure Ninja
         shell: powershell
+        run: |
+          # Ninja ships with the hosted Windows images; only fall back to Chocolatey when missing,
+          # so CI does not pull a mutable community package on every run.
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+             choco install -y ninja --no-progress
+          }
+          ninja --version
 
       - name: Configure Windows Release with cl.exe (Ninja + MSVC)
         shell: cmd

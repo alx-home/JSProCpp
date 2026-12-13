@@ -18,6 +18,9 @@ TEST_CASE("Pool benchmark: JSProCpp vs std::promise", "[Pool][benchmark]") {
    constexpr int pool_size  = 4;
    int           result     = iterations;
 
+   // Benchmarks deliberately discard some dispatch handles; silence the expected drop diagnostics.
+   promise::SetLogHandler([](promise::LogLevel, std::string_view) {});
+
    {
       promise::Pool<pool_size> pool{"bench-jsprocpp"};
 
@@ -129,4 +132,5 @@ TEST_CASE("Pool benchmark: JSProCpp vs std::promise", "[Pool][benchmark]") {
 #endif
 
    pool.Stop();
+   promise::SetLogHandler({});
 }

@@ -72,7 +72,7 @@ public:
      FUN&& func,
      typename std::optional<std::variant<typename Pool::time_point, typename Pool::duration>>
        until = std::nullopt
-   ) const noexcept {
+   ) const {
       auto dispatch = [this, func = std::forward<FUN>(func)](
                         std::optional<typename Pool::time_point> until
                       ) constexpr mutable {
@@ -117,7 +117,7 @@ public:
     */
    [[nodiscard]] WPromise<void> Dispatch(
      std::optional<typename Pool::time_point> until = std::nullopt
-   ) const noexcept {
+   ) const {
       auto [promise, resolve, reject] = Promise<void>::Create();
       if (
         auto [dispatched, func] = ::Pool<false, SIZE>::Dispatch(
@@ -147,7 +147,7 @@ public:
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
     */
-   [[nodiscard]] WPromise<void> Dispatch(typename Pool::duration delay) const noexcept {
+   [[nodiscard]] WPromise<void> Dispatch(typename Pool::duration delay) const {
       return Dispatch(steady_clock::now() + delay);
    };
 
@@ -166,7 +166,7 @@ private:
    [[nodiscard]] WPromise<RETURN> DispatchImpl(
      std::move_only_function<RETURN()>&&      func,
      std::optional<typename Pool::time_point> until = std::nullopt
-   ) const noexcept {
+   ) const {
       auto [promise, resolve, reject] = Promise<RETURN>::Create();
       if (
         auto [dispatched, func2] = ::Pool<false, SIZE>::Dispatch(
@@ -209,7 +209,7 @@ private:
    [[nodiscard]] auto DispatchImpl(
      std::move_only_function<void(Resolve<RETURN> const&, Reject const&)>&& func,
      std::optional<typename Pool::time_point>                               until = std::nullopt
-   ) const noexcept {
+   ) const {
       auto [promise, resolve, reject] = Promise<RETURN>::Create();
       if (
         auto [dispatched, func2] = ::Pool<false, SIZE>::Dispatch(

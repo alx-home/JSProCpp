@@ -24,16 +24,18 @@ SOFTWARE.
 
 #include "core/Memcheck.h"
 
+#include "Log.h"
+
 #include <atomic>
 #include <cassert>
-#include <iostream>
 #include <mutex>
+#include <sstream>
 #include <unordered_set>
 #include <utils/Scoped.h>
 
 namespace promise {
 
-#ifdef PROMISE_MEMCHECK
+#ifdef JSPROCPP_MEMCHECK
 
 /**
  * @brief Construct a Refcount for a promise pointer.
@@ -42,8 +44,8 @@ namespace promise {
  */
 Refcount::Refcount(VPromise* ptr) {
    ++counter;
-#   ifdef PROMISE_MEMCHECK_FULL
-   std::lock_guard lock{mutex};
+#   ifdef JSPROCPP_MEMCHECK_FULL
+   std::scoped_lock lock{mutex};
    ptrs.emplace(ptr);
    ptr_ = ptr;
 #   endif
@@ -55,8 +57,8 @@ Refcount::Refcount(VPromise* ptr) {
  */
 Refcount::~Refcount() {
    --counter;
-#   ifdef PROMISE_MEMCHECK_FULL
-   std::lock_guard lock{mutex};
+#   ifdef JSPROCPP_MEMCHECK_FULL
+   std::scoped_lock lock{mutex};
    ptrs.erase(ptr_);
 #   endif
 }
@@ -66,15 +68,18 @@ Check::~Check() {
    auto const refcount = Refcount::counter.load();
 
    if (refcount) {
-      std::cerr << "Promise: Leak memory detected (" << refcount << " unterminated promises)"
-                << std::endl;
-#   ifdef PROMISE_MEMCHECK_FULL
+      std::ostringstream message{};
+      message << "Promise: Leak memory detected (" << refcount << " unterminated promises)";
+#   ifdef JSPROCPP_MEMCHECK_FULL
       auto const& ptrs = Refcount::ptrs;
       for (auto const& ptr : ptrs) {
-         std::cout << "At addr: " << ptr << std::endl;
+         message << "\nAt addr: " << static_cast<void const*>(ptr);
       }
 #   endif
-      assert(false);
+
+      // Error level: fatal (asserts) with the default sink, so a leak cannot pass silently.
+      Log(LogLevel::ERR, message.str());
+      assert(false && "jsprocpp: promise leak detected");
    }
 }
 }  // namespace mmchk
@@ -94,6 +99,6 @@ Check::~Check() {
 Memcheck() {
    return mmchk::Check{};
 }
-#endif  // PROMISE_MEMCHECK
+#endif  // JSPROCPP_MEMCHECK
 
 }  // namespace promise

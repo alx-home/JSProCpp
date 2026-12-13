@@ -24,6 +24,7 @@ SOFTWARE.
 
 #pragma once
 
+#include "Log.h"
 #include "core/WPromise.h"
 #include "core/helpers.h"
 

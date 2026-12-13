@@ -26,7 +26,25 @@ SOFTWARE.
 
 #include "core.h"
 
-#ifndef PROMINSE_NO_INSTANTIATION_
+/**
+ * Template definitions are included by default so a single `#include <promise/promise.h>` is
+ * enough.
+ *
+ * Define `JSPROCPP_NO_INSTANTIATION` (or the historical `PROMINSE_NO_INSTANTIATION_` spelling)
+ * before this header to include declarations only. This is the supported way to build your own
+ * translation unit that includes the `.inl` files it needs and explicitly instantiates the promise
+ * types it uses, keeping the umbrella header from pulling in every instantiation.
+ *
+ * @code
+ * #define JSPROCPP_NO_INSTANTIATION
+ * #include <promise/promise.h>
+ * #include <promise/details/Promise.inl>
+ * #include <promise/details/WPromise.inl>
+ *
+ * template class promise::details::IPromise<int, false>;
+ * @endcode
+ */
+#if !defined(JSPROCPP_NO_INSTANTIATION) && !defined(PROMINSE_NO_INSTANTIATION_)
 
 #   include "details/helpers.inl"
 #   include "details/Resolver.inl"
@@ -36,4 +54,4 @@ SOFTWARE.
 #   include "details/Handle.inl"
 #   include "details/Promise.inl"
 
-#endif  // PROMINSE_NO_INSTANTIATION_
+#endif  // JSPROCPP_NO_INSTANTIATION

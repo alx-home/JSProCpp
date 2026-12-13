@@ -43,7 +43,7 @@ file(GLOB_RECURSE JSPROCPP_TEST_SOURCES CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/Pool/*.cpp"
 )
 
-add_executable(JSProCpp_test ${JSPROCPP_TEST_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiation.cpp")
+add_executable(JSProCpp_test ${JSPROCPP_TEST_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiation.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiationOptOut.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/WindowsMacroSafety.cpp")
 
 target_include_directories(JSProCpp_test PRIVATE
    ${CMAKE_CURRENT_SOURCE_DIR}
@@ -120,6 +120,12 @@ if(JSPROCPP_FETCH_CPPCORO)
       target_sources(JSProCpp_test PRIVATE
          ${cppcoro_SOURCE_DIR}/lib/win32.cpp
       )
+      # win32.cpp is not part of JSPROCPP_CPPCORO_SOURCE, so it needs its own warning opt-out.
+      if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+         set_source_files_properties(${cppcoro_SOURCE_DIR}/lib/win32.cpp PROPERTIES
+            COMPILE_OPTIONS "-clang:-Wno-gnu-anonymous-struct;-clang:-Wno-nested-anon-types"
+         )
+      endif()
       target_link_libraries(JSProCpp_test PRIVATE synchronization)
    endif()
 endif()
@@ -134,6 +140,8 @@ endif()
 
 add_test(NAME JSProCpp_test COMMAND JSProCpp_test)
 
+# Normally inherited from alx-home::jsprocpp (PUBLIC); repeated here so the test executable keeps
+# a consistent view even when the library target is replaced by a prebuilt one.
 if(JSPROCPP_MEMCHECK)
    target_compile_definitions(JSProCpp_test PUBLIC JSPROCPP_MEMCHECK)
 

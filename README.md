@@ -3,7 +3,7 @@
         <img alt="Build" src="https://github.com/alx-home/JSProCpp/actions/workflows/build.yml/badge.svg">
     </a>
     <a style="text-decoration: none; display: inline-block;" href="https://sonarqube.alex-home.fr/dashboard?id=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17">
-        <img alt="Quality Gate Status" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=alert_status&token=sqb_08b84e96086f8247669acd3635b95b9ee6e8f850">
+        <img alt="Quality Gate Status" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=alert_status">
     </a>
 </p>
 <p align="center">
@@ -11,19 +11,19 @@
         <img alt="codecov" src="https://codecov.io/gh/alx-home/JSProCpp/graph/badge.svg?token=EZ2H8YUFZE">
     </a>
     <a style="text-decoration: none; display: inline-block;" href="https://sonarqube.alex-home.fr/dashboard?id=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17">
-        <img alt="Coverage" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=coverage&token=sqb_08b84e96086f8247669acd3635b95b9ee6e8f850">
+        <img alt="Coverage" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=coverage">
     </a>
     <a style="text-decoration: none; display: inline-block;" href="https://sonarqube.alex-home.fr/dashboard?id=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17">
-        <img alt="Duplicated Lines (%)" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=duplicated_lines_density&token=sqb_08b84e96086f8247669acd3635b95b9ee6e8f850">
+        <img alt="Duplicated Lines (%)" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=duplicated_lines_density">
     </a>
     <a style="text-decoration: none; display: inline-block;" href="https://sonarqube.alex-home.fr/dashboard?id=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17">
-        <img alt="Security Hotspots" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=security_hotspots&token=sqb_08b84e96086f8247669acd3635b95b9ee6e8f850">
+        <img alt="Security Hotspots" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=security_hotspots">
     </a>
     <a style="text-decoration: none; display: inline-block;" href="https://sonarqube.alex-home.fr/dashboard?id=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17">
-        <img alt="Security Issues" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=software_quality_security_issues&token=sqb_08b84e96086f8247669acd3635b95b9ee6e8f850">
+        <img alt="Security Issues" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=software_quality_security_issues">
     </a>
     <a style="text-decoration: none; display: inline-block;" href="https://sonarqube.alex-home.fr/dashboard?id=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17">
-        <img alt="Reliability Rating" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=software_quality_reliability_rating&token=sqb_08b84e96086f8247669acd3635b95b9ee6e8f850">
+        <img alt="Reliability Rating" src="https://sonarqube.alex-home.fr/api/project_badges/measure?project=alx-home_JSProCpp_e0c87539-310c-4199-b3fc-07405ec32e17&metric=software_quality_reliability_rating">
     </a>
 </p>
 
@@ -53,7 +53,8 @@ This library brings that experience to C++:
 - **JS‑style API** (`Then`, `Catch`, `Finally`, chaining, composition)
 - **Native coroutine integration** (`co_await`, `Promise<T>` return types)
 - **Fully thread‑safe** resolution, rejection, and awaiting
-- **Zero allocations** in the common path
+- **Predictable cost model** — one shared state per promise, no hidden thread or timer per link
+  (measure with the benchmarks in `test/`)
 - **Safe lambda capture lifetime** (captures live until the promise completes)
 - **Combinators** like `All`, `Race`, resolver‑style promises, pools, message queues, and async coordination primitives
 
@@ -100,6 +101,8 @@ If you know JavaScript promises, you already know how to use this library — bu
 - [Done, Resolved, Rejected, Value, Exception, Awaiters, UseCount](#done-resolved-rejected-value-exception-awaiters-usecount)
 - [`[[nodiscard]]` and detached chains](#nodiscard-and-detached-chains)
 - [Detach](#detach)
+- [Diagnostics](#diagnostics)
+- [Explicit instantiation](#explicit-instantiation)
 - [Build](#build)
 - [Memory checking](#memory-checking)
 
@@ -110,6 +113,17 @@ Promise state transitions are internally synchronized.
 You can safely resolve, reject, chain, and `co_await` promises from **any thread** without data races.
 
 > ⚠️ Note: C++ coroutines and `thread_local` do not mix well. A coroutine may resume on a different thread, so `thread_local` state may not be what you expect.
+
+Continuations registered with `Then`/`Catch`/`Finally` and coroutines suspended in `co_await` are
+resumed **on the thread that resolves or rejects the promise**, not on the thread that awaited it.
+If a continuation must run on a specific thread, hop explicitly (`co_await pool.Dispatch()` or
+`co_await queue.Ensure()`).
+
+### Contract violations
+
+Preconditions (resolving twice, reading `Value()` before resolution, using a resolver after its
+promise was destroyed) are enforced with `assert`. In `NDEBUG` builds they are undefined behaviour:
+validate inputs in your own code if you build with assertions disabled.
 
 
 ## Requirements
@@ -129,7 +143,7 @@ Use Conan 2 with `CMakeDeps` and `CMakeToolchain`:
 
 ```text
 [requires]
-alx-promise/1.6.0
+jsprocpp/1.6.4
 
 [generators]
 CMakeDeps
@@ -187,7 +201,7 @@ include(FetchContent)
 FetchContent_Declare(
 	jsprocpp
 	GIT_REPOSITORY https://github.com/alx-home/JSProCpp.git
-	GIT_TAG release
+	GIT_TAG 1.6.4
 )
 
 FetchContent_MakeAvailable(jsprocpp)
@@ -197,15 +211,25 @@ target_link_libraries(your_target PRIVATE alx-home::jsprocpp)
 
 ### Usage examples
 
-Usage examples can be found at: https://github.com/alx-home/JSProCpp_exemples
+Compiled examples live in [`examples/`](examples) and are built by CI:
+
+- [`quick_start.cpp`](examples/quick_start.cpp) — create, transform, inspect.
+- [`error_handling.cpp`](examples/error_handling.cpp) — `Catch`/`Finally`, type flow.
+- [`pool_dispatch.cpp`](examples/pool_dispatch.cpp) — thread-pool dispatch and dropped dispatches.
+- [`async_primitives.cpp`](examples/async_primitives.cpp) — coroutine-friendly `Mutex`/`LockGuard`.
+
+Build them with `cmake --build build --target jsprocpp_example_quick_start` (or any of the four
+target names). A separate, larger example project can be found at
+https://github.com/alx-home/JSProCpp_exemples
 
 > ⚠️ Warning: that example repository has not been formally reviewed and was generated with Copilot assistance.
 
 ### Useful cache variables
 
 - `JSPROCPP_BUILD_TESTS=OFF` disables the local `JSProCpp_test` executable. This is `OFF` by default when `JSProCpp` is added as a subproject.
+- `JSPROCPP_BUILD_EXAMPLES=OFF` disables the `jsprocpp_example_*` targets (same default as `JSPROCPP_BUILD_TESTS`).
 - `JSPROCPP_FETCH_BUILD_TOOLS=OFF` means the caller must provide `win32_library` and `win32_executable`.
-- `JSPROCPP_BUILD_TOOLS_GIT_REPOSITORY` and `JSPROCPP_BUILD_TOOLS_GIT_TAG` allow pinning or mirroring the helper repository.
+- `JSPROCPP_BUILD_TOOLS_GIT_REPOSITORY` and `JSPROCPP_BUILD_TOOLS_GIT_TAG` allow pinning or mirroring the helper repository. `JSPROCPP_BUILD_TOOLS_GIT_TAG` is pinned to a commit by default so builds are reproducible.
 - `JSPROCPP_FETCH_CPP_UTILS=OFF` means the caller must provide `alx-home::cpp_utils`.
 - `JSPROCPP_CPP_UTILS_GIT_REPOSITORY` and `JSPROCPP_CPP_UTILS_GIT_TAG` allow pinning or mirroring the dependency source.
 
@@ -219,58 +243,68 @@ cmake --build build --target jsprocpp JSProCpp_test
 ./build/JSProCpp_test.exe
 ```
 
+Runnable versions of the snippets below live in [`examples/`](examples) and are built by CI, so they
+cannot drift from the API.
+
 Minimal async chain:
 
 ```cpp
 #include <promise/promise.h>
 
-WPromise demo{[]() -> Promise<int> { co_return 21; }};
+#include <iostream>
 
-int const answer = co_await demo.Then([](int v) { return v * 2; });
+int
+main() {
+   WPromise demo{[]() -> Promise<int> { co_return 21; }};
+
+   auto doubled = demo.Then([](int value) { return value * 2; });
+
+   doubled.WaitDone();
+
+   std::cout << "answer: " << doubled.Value() << '\n';  // 42
+}
 ```
 
 ## Basic usage
 
+Coroutine bodies are created through `WPromise` (or `MakePromise`). Calling a coroutine *function*
+directly returns a suspended handle that nothing starts, so always wrap it.
+
 ```cpp
 #include <promise/promise.h>
+
+#include <iostream>
 #include <stdexcept>
 
-WPromise GetAnswer {[] -> Promise<int> { 
-	co_return 42; 
-}};
+int
+main() {
+   bool cleaned = false;
 
-// Returning a promise handle (not a coroutine) uses WPromise.
-WPromise FetchCachedOrAsync(bool use_cache) {
-	if (use_cache) {
-		return Promise<int>::Resolve(42);
-	}
-	return []() -> Promise<int> { co_return 42; };
+   auto failing = WPromise{[]() -> Promise<int> {
+      throw std::runtime_error{"boom"};
+      co_return 0;
+   }};
+
+   auto recovered = failing.Catch([](std::exception_ptr) { return -1; })
+                      .Then([](int value) { return value == -1 ? 42 : value; })
+                      .Finally([&cleaned]() { cleaned = true; });
+
+   recovered.WaitDone();
+
+   std::cout << "value: " << recovered.Value() << ", cleaned: " << cleaned << '\n';  // 42, true
 }
+```
 
+A fulfilled chain returning a handle instead of a coroutine:
 
-WPromise Demo {[]() -> Promise<void> {
-	auto result = co_await GetAnswer();
+```cpp
+WPromise FetchCachedOrAsync(bool use_cache) {
+   if (use_cache) {
+      return Promise<int>::Resolve(42);
+   }
 
-	auto chained = WPromise{[=]() -> Promise<int> {
-		co_return result + 1;
-	}}
-		.Then([](int value) { return value * 2; })
-		.Then([](int value) -> Promise<int> { co_return value / 2; })
-		.Then([](int value) -> WPromise<int> {
-			return FetchCachedOrAsync(value > 0);
-		})
-		.Catch([](std::exception_ptr) -> WPromise<void> {
-			return Promise<void>::Resolve();
-		})
-		.Then([](std::optional<int> const& value) -> Promise<int> {
-			// value is std::optional<int> because Catch returned void
-			co_return value.value_or(-1);
-		});
-
-	[[maybe_unused]] auto value = co_await chained;
-	(void)value;
-	co_return;
-}};
+   return WPromise{[]() -> Promise<int> { co_return 42; }};
+}
 ```
 
 ## Quick Card
@@ -915,6 +949,10 @@ Notes:
 
 - `Dispatch(...)` returns a `WPromise<T>` or `WPromise<void>` depending on the callable.
 - Delayed execution is supported via `Dispatch(duration)` and `Dispatch(func, duration)`.
+- The no-argument `Dispatch()` overload resolves only once the returned handle is awaited, which is
+  what guarantees the continuation runs on the pool thread. Keep (or await) the returned `WPromise`.
+  Dropping it is safe: the destructor tells the worker that no awaiter is coming and still waits for
+  the queued work to finish.
 - `MessageQueue::Ensure(...)` is the helper to use when a continuation must run in the message-queue thread context. In practice, use `co_await queue.Ensure();` to switch execution back into that queue when the current code may be running on a different thread, then continue the coroutine from there.
 - `Ensure(...)` is currently an alias for `Dispatch(...)` on a single worker thread.
 - `MessageQueue::ThreadId()` returns the queue thread id.
@@ -1104,6 +1142,9 @@ WPromise{[]() -> Promise<void> {
 fire-and-forget chains when you do not need to await or inspect the result.
 
 Without `Detach()`, destroying an unfinished `WPromise` waits for the promise chain to complete.
+Before waiting, the destructor also reports that no handle is left to await the promise, so helpers
+that wait for an awaiter (such as the no-argument `Pool::Dispatch`) are unblocked instead of
+deadlocking the worker.
 
 ```cpp
 #include <promise/promise.h>
@@ -1122,6 +1163,68 @@ Warnings:
 - Once detached, you cannot `co_await`, `Then`, or inspect the promise state anymore.
 - Use `Detach()` only when you are sure errors can be ignored or handled internally.
 
+## Diagnostics
+
+Every diagnostic carries a `promise::LogLevel`:
+
+- `LogLevel::INFO` — informational, always non-fatal.
+- `LogLevel::ERR` — contract violation or caller bug (dropped promise handle, detected leak, ...).
+  The **default sink asserts**, so an error is fatal in debug builds unless you install a handler.
+
+Destroying a pending `WPromise` that was never awaited is legal but almost always a dropped handle
+or a missing `Detach()`, so it is reported at error level:
+
+```cpp
+#include <promise/promise.h>
+
+promise::SetLogHandler([](promise::LogLevel level, std::string_view message) {
+	my_logger().log(level == promise::LogLevel::ERR ? my_logger().error : my_logger().info,
+	                "jsprocpp: {}", message);
+});
+
+// Emit your own diagnostic through the same sink.
+promise::Log(promise::LogLevel::INFO, "worker started");
+
+// Restore the default sink (tagged stderr + assert on error).
+promise::SetLogHandler({});
+```
+
+Notes:
+
+- With the default sink, `[jsprocpp][error] <message>` is written to `std::cerr` and followed by
+  `assert(false && ...)`; `[jsprocpp][info]` lines are only printed.
+- Install a handler to replace that policy (log-and-continue, throw, report to telemetry, ...).
+- Diagnostics never throw and are safe to emit from destructors, even during stack unwinding.
+- `Detach()` chains are not reported, and neither are promises that somebody already awaited.
+- `SetLogHandler` is thread-safe and may be called while other threads are emitting diagnostics.
+- The error level is `ERR` rather than `ERROR` because `<wingdi.h>` (via `<windows.h>`) defines
+  `#define ERROR 0`. `test/WindowsMacroSafety.cpp` includes `<windows.h>` before the library
+  headers, so a future name that collides with a Windows macro fails the build instead of the API.
+
+## Explicit instantiation
+
+Every promise template is defined in headers. If you would rather instantiate only what you use in
+one translation unit, define the opt-out macro before including the umbrella header, include the
+definitions you need, and instantiate explicitly:
+
+```cpp
+#define JSPROCPP_NO_INSTANTIATION          // legacy spelling: PROMINSE_NO_INSTANTIATION_
+
+#include <promise/promise.h>
+#include <promise/details/helpers.inl>
+#include <promise/details/Resolver.inl>
+#include <promise/details/Resolve.inl>
+#include <promise/details/Reject.inl>
+#include <promise/details/WPromise.inl>
+#include <promise/details/Handle.inl>
+#include <promise/details/Promise.inl>
+
+template class promise::details::IPromise<int, false>;
+template class promise::details::WPromise<int>;
+```
+
+This is covered by `test/ExplicitInstantiationOptOut.cpp`, so the include order above is verified.
+
 ## Build
 
 From this folder:
@@ -1137,20 +1240,29 @@ Run the test binary:
 ./build/JSProCpp_test.exe
 ```
 
+Build the compiled examples as well:
+
+```powershell
+cmake --build build --target jsprocpp_example_quick_start jsprocpp_example_error_handling `
+  jsprocpp_example_pool_dispatch jsprocpp_example_async_primitives
+```
+
 ## Memory checking
 
 Enable promise leak detection via CMake options:
 
-- `PROMISE_MEMCHECK_DEBUG` (default ON)
-- `PROMISE_MEMCHECK_RELEASE` (default OFF)
-- `PROMISE_MEMCHECK_FULL` (default ON)
+- `JSPROCPP_MEMCHECK_DEBUG` (default ON)
+- `JSPROCPP_MEMCHECK_RELEASE` (default OFF)
+- `JSPROCPP_MEMCHECK_FULL` (default ON)
 
-These options define `PROMISE_MEMCHECK` and `PROMISE_MEMCHECK_FULL` for the library and the test.
+These options define the public `JSPROCPP_MEMCHECK` and `JSPROCPP_MEMCHECK_FULL` macros for the
+library and its consumers. They change the promise layout, so both sides must be built with the same
+value (the `PUBLIC` definition takes care of that for CMake and Conan consumers).
 
 To enable runtime leak reporting, add this at the beginning of `main` or `WinMain`:
 
 ```cpp
-#ifdef PROMISE_MEMCHECK
+#ifdef JSPROCPP_MEMCHECK
 auto const _{promise::Memcheck()};
 #endif
 ```

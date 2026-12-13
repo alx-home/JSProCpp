@@ -13,11 +13,13 @@ else()
 endif()
 
 option(JSPROCPP_BUILD_TESTS "Build the JSProCpp test executable" ${JSPROCPP_BUILD_TESTS_DEFAULT})
+option(JSPROCPP_BUILD_EXAMPLES "Build the JSProCpp examples" ${JSPROCPP_BUILD_TESTS_DEFAULT})
 option(JSPROCPP_FETCH_BUILD_TOOLS "Fetch build_tools when win32 helper commands are unavailable" ON)
 option(JSPROCPP_FETCH_CPP_UTILS "Fetch cpp_utils when alx-home::cpp_utils is unavailable" ON)
 
 set(JSPROCPP_BUILD_TOOLS_GIT_REPOSITORY "https://github.com/alx-home/build_tools.git" CACHE STRING "Git repository used to fetch build_tools")
-set(JSPROCPP_BUILD_TOOLS_GIT_TAG "release" CACHE STRING "Git tag or branch used to fetch build_tools")
+# Pinned to a commit: a moving branch would make builds non-reproducible.
+set(JSPROCPP_BUILD_TOOLS_GIT_TAG "fb895c9fe72ba5d126f33198e2f7559e490125eb" CACHE STRING "Git tag or commit used to fetch build_tools")
 set(JSPROCPP_CPP_UTILS_GIT_REPOSITORY "https://github.com/alx-home/cpp_utils.git" CACHE STRING "Git repository used to fetch cpp_utils")
 set(JSPROCPP_CPP_UTILS_GIT_TAG "0e1e3d535852ca7742b8be90405bc90d02ed8551" CACHE STRING "Git tag or branch used to fetch cpp_utils")
 
@@ -70,6 +72,7 @@ win32_library(TARGET_NAME jsprocpp
   src/Mutex.cpp
   src/StatePromise.cpp
   src/MessageQueue.cpp
+  src/Log.cpp
 )
 add_library(alx-home::jsprocpp ALIAS jsprocpp)
 
@@ -88,6 +91,12 @@ if(JSPROCPP_BUILD_TESTS)
   add_subdirectory(test)
 endif()
 
+if(JSPROCPP_BUILD_EXAMPLES)
+  add_subdirectory(examples)
+endif()
+
+# The macro names below are part of the public ABI: a consumer compiled without them cannot be
+# linked against a library compiled with them. Keeping them PUBLIC guarantees consistency.
 if(JSPROCPP_MEMCHECK)
   target_compile_definitions(jsprocpp PUBLIC JSPROCPP_MEMCHECK)
 

@@ -8,7 +8,7 @@ from conan.tools.files import collect_libs, copy, save
 
 class JSProCppConan(ConanFile):
     name = "jsprocpp"
-    version = "1.6.3"
+    version = "1.6.4"
     license = "MIT"
     author = "alx-home"
     url = "https://github.com/alx-home/JSProCpp"
@@ -21,15 +21,17 @@ class JSProCppConan(ConanFile):
         "fPIC": [True, False],
         "memcheck": [True, False],
         "memcheck_full": [True, False],
+        "with_tests": [True, False],
     }
     default_options = {
         "shared": False,
         "fPIC": True,
         "memcheck": False,
         "memcheck_full": False,
+        "with_tests": False,
     }
 
-    exports_sources = "CMakeLists.txt", "include/*", "src/*", "module/*", "LICENSE", "README.md", "test/*"
+    exports_sources = "CMakeLists.txt", "include/*", "src/*", "examples/*", "LICENSE", "README.md", "test/*"
 
     def config_options(self):
         if self.settings.os == "Windows":
@@ -72,7 +74,7 @@ class JSProCppConan(ConanFile):
         tc = CMakeToolchain(self)
         tc.variables["CMAKE_PROJECT_INCLUDE"] = project_include
         tc.variables["BUILD_SHARED_LIBS"] = self.options.shared
-        tc.variables["JSPROCPP_BUILD_TESTS"] = False
+        tc.variables["JSPROCPP_BUILD_TESTS"] = bool(self.options.with_tests)
         tc.variables["JSPROCPP_MEMCHECK_DEBUG"] = bool(self.options.memcheck)
         tc.variables["JSPROCPP_MEMCHECK_RELEASE"] = bool(self.options.memcheck)
         tc.variables["JSPROCPP_MEMCHECK_FULL"] = bool(self.options.memcheck_full)
@@ -84,9 +86,11 @@ class JSProCppConan(ConanFile):
         cmake = CMake(self)
         cmake.configure()
         cmake.build()
-        
-        # Run tests after build
-        cmake.test()
+
+        # Tests are opt-in so a normal package build stays fast, but a build with
+        # `-o with_tests=True` must actually validate itself instead of silently skipping.
+        if self.options.with_tests:
+            cmake.test()
 
     def package(self):
         copy(self, "*.h", src=os.path.join(self.source_folder, "include"), dst=os.path.join(self.package_folder, "include"))

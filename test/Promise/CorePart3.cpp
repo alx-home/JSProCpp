@@ -198,6 +198,10 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
+      // This case intentionally destroys a pending copy, which is exactly what the drop diagnostic
+      // reports; silence it so the expected warning does not pollute the test output.
+      promise::SetLogHandler([](promise::LogLevel, std::string_view) {});
+
       auto [pending, resolve, reject] = promise::Create<T>();
 
       std::thread resolver([resolve = resolve] {
@@ -213,5 +217,7 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(pending.Resolved());
       REQUIRE(pending.Value() == test_types::ValueFromInt<T>(88));
       REQUIRE_FALSE((*reject)(std::make_exception_ptr(TestError{"ignored"})));
+
+      promise::SetLogHandler({});
    });
 }

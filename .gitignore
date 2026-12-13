@@ -32,4 +32,8 @@
 *.app
 
 build/
+build-*/
+coverage/
+.venv/
+.sonar_cache/
 artifacts/

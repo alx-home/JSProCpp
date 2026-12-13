@@ -75,6 +75,10 @@ Handle<T, WITH_RESOLVER>::PromiseType::InitSuspend::await_suspend(
 /**
  * @brief Complete initial suspend and attach a resolver.
  * @note Best practice: create resolver promises via MakePromise/MakeRPromise.
+ *
+ * @throws Nothing. The specifier is part of the coroutine protocol; the only failure mode is a
+ *         debug assertion when the promise was not created through
+ *         MakePromise/MakeRPromise/WPromise.
  */
 template <class T, bool WITH_RESOLVER>
 constexpr void
@@ -242,8 +246,11 @@ Handle<T, WITH_RESOLVER>::WaitAwaited(
 
    auto const last_count = current_count ? *current_count : self.use_count_.load();
 
-   self.cv_.wait(lock, [&self, last_count]() constexpr { return self.use_count_ > last_count; });
+   self.cv_.wait(lock, [&self, last_count]() constexpr {
+      return (self.use_count_ > last_count) || self.abandoned_;
+   });
 }
+
 
 /**
  * @brief Check if rejected using an existing lock.

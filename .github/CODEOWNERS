@@ -1,0 +1,3 @@
+# Files that decide what CI runs, with which secrets and which permissions.
+# Require Code Owner review on master so a merged pull request cannot silently rewrite them.
+/.github/  @alx-home

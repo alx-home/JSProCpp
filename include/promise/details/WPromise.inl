@@ -50,6 +50,10 @@ WPromise<T>::~WPromise() {
    std::visit(
      [](auto& details) constexpr {
         if (details && !details->IsDone()) {
+           // This handle will never be awaited. Helpers that wait for an awaiter before resolving
+           // (Pool::Dispatch) must not be left parked forever, so unblock them; the promise itself
+           // still completes below.
+           details->Abandon();
            details->WaitDone();
         }
      },
@@ -105,6 +109,11 @@ WPromise<T>::VAwaitable::await_suspend(std::coroutine_handle<> h) const {
  * @brief Resume the await and return or throw.
  *
  * @warning Throws if the promise was rejected.
+ *
+ * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged.
+ * @note VAwaitable is heap-allocated by VPromise::VAwait() and owns itself: it deletes itself after
+ *       the awaiting coroutine has resumed. A second await_resume() call would therefore be a
+ *       double free, so a type-erased awaitable must be awaited exactly once.
  */
 template <class T>
 void
@@ -163,6 +172,8 @@ WPromise<T>::Awaitable::await_suspend(std::coroutine_handle<> h) const {
  *
  * @return Resolved value for non-void promises.
  * @warning Throws if the promise was rejected.
+ *
+ * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged.
  */
 template <class T>
 cref_or_void_t<T>
@@ -181,6 +192,8 @@ WPromise<T>::Awaitable::await_resume() const noexcept(false) {
  *
  * @return Resolved value for non-void promises.
  * @warning Throws if the promise was rejected.
+ *
+ * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged.
  */
 template <class T>
 ref_or_void_t<T>

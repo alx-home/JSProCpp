@@ -33,7 +33,7 @@ TEMPLATE_LIST_TEST_CASE(
    });
 }
 
-#ifdef PROMISE_MEMCHECK
+#ifdef JSPROCPP_MEMCHECK
 TEMPLATE_LIST_TEST_CASE(
   "Memcheck no-leak path is executable",
   "[Promise][Coverage]",

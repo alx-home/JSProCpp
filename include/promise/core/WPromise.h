@@ -108,6 +108,8 @@ public:
        * @brief Resume the await and return or throw.
        *
        * @warning Throws if the promise was rejected.
+       *
+       * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged.
        */
       void await_resume() const noexcept(false) final;
 
@@ -143,6 +145,9 @@ public:
        *
        * @return Resolved value for non-void promises.
        * @warning Throws if the promise was rejected.
+       *
+       * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged, so its
+       *         original dynamic type is preserved.
        */
       cref_or_void_t<T> await_resume() const noexcept(false);
 
@@ -151,6 +156,9 @@ public:
        *
        * @return Resolved value for non-void promises.
        * @warning Throws if the promise was rejected.
+       *
+       * @throws (rejection) Rethrows the exception the promise was rejected with, unchanged, so its
+       *         original dynamic type is preserved.
        */
       ref_or_void_t<T> await_resume() noexcept(false);
 
