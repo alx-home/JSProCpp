@@ -26,14 +26,6 @@ SOFTWARE.
 
 namespace promise {
 
-#ifdef JSPROCPP_MEMCHECK
-std::atomic<std::size_t> Refcount::counter{0};
-#   ifdef JSPROCPP_MEMCHECK_FULL
-std::unordered_set<VPromise const*> Refcount::ptrs{};
-std::mutex                          Refcount::mutex{};
-#   endif
-#endif  // JSPROCPP_MEMCHECK
-
 /** @brief Creates a reject callback wrapper.
  *
  * @param impl Function invoked with the rejection exception.

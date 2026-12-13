@@ -25,6 +25,8 @@ SOFTWARE.
 #pragma once
 
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <string_view>
 
 namespace promise {
@@ -62,26 +64,91 @@ enum class LogLevel {
 using LogHandler = std::move_only_function<void(LogLevel level, std::string_view message)>;
 
 /**
+ * @brief Owner of the diagnostics state.
+ *
+ * Diagnostics are opt-in: declare one logger at the top of `main()` and every promise produces
+ * them for the rest of the program.
+ *
+ * @code
+ * int main() {
+ *    promise::Logger logger;   // enables diagnostics
+ *    ...
+ * }
+ * @endcode
+ *
+ * Without a logger, `Log()` and `SetLogHandler()` do nothing. That keeps the library free of any
+ * global object with a destructor: there is nothing to leak, nothing to construct before
+ * `main()`, and no static-destruction-order hazard when promises outlive the logger.
+ *
+ * @note Declare it *before* any promise so leak reporting, which happens in the logger's
+ *       destructor chain, still sees it.
+ */
+class Logger {
+public:
+   /** @brief Make this the active logger and install the default sink. */
+   Logger() noexcept;
+
+   /**
+    * @brief Stop receiving diagnostics and destroy the logger.
+    *
+    * Diagnostics emitted afterwards - typically from promises destroyed during static
+    * destruction - are dropped instead of touching a destroyed logger.
+    */
+   ~Logger();
+
+   Logger(Logger const&)            = delete;
+   Logger(Logger&&)                 = delete;
+   Logger& operator=(Logger const&) = delete;
+   Logger& operator=(Logger&&)      = delete;
+
+   /**
+    * @brief Install the handler receiving diagnostics.
+    *
+    * Passing an empty handler restores the default sink described in Log().
+    *
+    * @param handler Handler to install.
+    *
+    * @note Thread-safe: may be called concurrently with diagnostics being emitted.
+    */
+   void SetHandler(LogHandler handler);
+
+   /**
+    * @brief Emit a diagnostic through this logger.
+    *
+    * @param level Severity of the message.
+    * @param message Message to emit.
+    */
+   void Emit(LogLevel level, std::string_view message) noexcept;
+
+private:
+   /** @brief Default sink: prefix-tagged stderr, plus a debug assertion for error-level messages. */
+   static void DefaultSink(LogLevel level, std::string_view message);
+
+   mutable std::mutex          mutex_{};
+   std::shared_ptr<LogHandler> handler_{};
+};
+
+/**
  * @brief Emit a library diagnostic.
  *
  * @param level Severity of the message.
  * @param message Message to emit.
  *
- * @note Never throws, and safe to call from destructors. When no handler is installed, the default
- *       sink writes `[jsprocpp][info]` / `[jsprocpp][error]` prefixed lines to `std::cerr` and, for
- *       error-level messages, executes `assert(false && ...)` so a caller bug cannot pass silently
- *       in debug builds.
+ * @note Does nothing when the application declared no `promise::Logger`. Never throws, and safe to
+ *       call from destructors. With the default sink, error-level messages are written to
+ *       `std::cerr` as `[jsprocpp][error] ...` and followed by `assert(false && ...)`, so a caller
+ *       bug cannot pass silently in debug builds.
  */
 void Log(LogLevel level, std::string_view message) noexcept;
 
 /**
- * @brief Install the handler used for library diagnostics.
+ * @brief Install the handler used for library diagnostics on the active logger.
  *
  * Passing an empty handler restores the default sink described in Log().
  *
  * @param handler Handler to install, or an empty handler to restore the default.
  *
- * @note Thread-safe: may be called concurrently with diagnostics being emitted.
+ * @note Does nothing when the application declared no `promise::Logger`. Thread-safe.
  */
 void SetLogHandler(LogHandler handler);
 

@@ -77,10 +77,15 @@ TEST_CASE("Pool callback Dispatch overload and functor dispatch", "[Pool]") {
 
       promise::Pool<8> pool{"callback-overload"};
 
-      auto success = pool.Dispatch(ReturnCallback{[](Resolve<int> const& resolve, Reject const&) {
-         REQUIRE(resolve(33));
+      // Catch2 assertions are not thread-safe: report the outcome from the test thread instead of
+      // asserting inside the dispatched callback, which runs on a pool worker.
+      std::atomic<bool> resolved{false};
+
+      auto success = pool.Dispatch(ReturnCallback{[&resolved](Resolve<int> const& resolve, Reject const&) {
+         resolved = resolve(33);
       }});
       success.WaitDone();
+      REQUIRE(resolved.load());
       REQUIRE(success.Resolved());
       REQUIRE(success.Value() == 33);
 

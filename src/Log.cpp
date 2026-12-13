@@ -1,7 +1,7 @@
 /*
 MIT License
 
-Copyright (c) 2026 Alexandre GARCIN
+Copyright (c) 2025 Alexandre GARCIN
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -24,100 +24,98 @@ SOFTWARE.
 
 #include "Log.h"
 
+#include <atomic>
 #include <cassert>
 #include <iostream>
-#include <memory>
-#include <mutex>
 #include <utility>
 
 namespace promise {
 namespace {
 
 /**
- * @brief Singleton owning the installed diagnostic handler.
+ * @brief Logger declared by the application, or nullptr when diagnostics are disabled.
  *
- * The instance is shared through std::shared_ptr only: no raw owning pointer is stored and nothing
- * is leaked. Callers copy the shared_ptr for the duration of a single call, so a concurrent
- * SetLogHandler() cannot invalidate an in-flight handler.
+ * Non-owning and trivially destructible: the application owns the `promise::Logger` (declared in
+ * `main()`), this pointer only forwards to it. Being constant-initialized and trivially
+ * destructible, it stays valid during static destruction, so a promise destroyed at exit simply
+ * finds nullptr and stays silent instead of touching a destroyed object. Nothing is allocated on
+ * the heap and nothing leaks.
  */
-class Logger {
-protected:
-   Logger() = default;
-
-public:
-   /** @brief Get the process-wide logger instance. */
-   [[nodiscard]] static std::shared_ptr<Logger> Instance() {
-      struct MakeSharedEnabler final : Logger {};
-
-      static auto const INSTANCE{std::make_shared<MakeSharedEnabler>()};
-      return INSTANCE;
-   }
-
-   Logger(Logger const&)            = delete;
-   Logger& operator=(Logger const&) = delete;
-   Logger(Logger&&)                 = delete;
-   Logger& operator=(Logger&&)      = delete;
-
-   /** @brief Replace the handler; an empty handler restores the default sink. */
-   void SetHandler(LogHandler handler) {
-      auto shared = handler ? std::make_shared<LogHandler>(std::move(handler)) : nullptr;
-
-      std::scoped_lock lock{mutex_};
-      handler_ = std::move(shared);
-   }
-
-   /** @brief Emit a diagnostic through the installed handler, or the default sink. */
-   void Emit(LogLevel level, std::string_view message) noexcept {
-      try {
-         std::shared_ptr<LogHandler> handler{};
-         {
-            // The handler is copied out and invoked without holding the lock so that a handler
-            // which logs (or reconfigures logging) cannot deadlock.
-            std::scoped_lock lock{mutex_};
-            handler = handler_;
-         }
-
-         if (handler && *handler) {
-            (*handler)(level, message);
-            return;
-         }
-
-         DefaultSink(level, message);
-      } catch (...) {
-         // Diagnostics must never escape a destructor.
-      }
-   }
-
-private:
-   /**
-    * @brief Default sink: prefix-tagged stderr, plus a debug assertion for error-level messages.
-    */
-   static void DefaultSink(LogLevel level, std::string_view message) {
-      if (level == LogLevel::ERR) {
-         std::cerr << "[jsprocpp][error] " << message << '\n';
-
-         // Error diagnostics report caller bugs (dropped handle, leaks, ...): fail loudly in debug
-         // builds. Install a handler with promise::SetLogHandler() to take over the policy.
-         assert(false && "jsprocpp: error diagnostic emitted (see the [jsprocpp][error] line)");
-      } else {
-         std::cerr << "[jsprocpp][info] " << message << '\n';
-      }
-   }
-
-   mutable std::mutex          mutex_{};
-   std::shared_ptr<LogHandler> handler_{};
-};
+std::atomic<Logger*> active_logger{nullptr};
 
 }  // namespace
 
+Logger::Logger() noexcept {
+   Logger* expected = nullptr;
+
+   [[maybe_unused]] auto const result{active_logger.compare_exchange_strong(expected, this)};
+   assert(
+     result && "promise::Logger constructed out of order (another logger was already installed)"
+   );
+}
+
+Logger::~Logger() {
+   Logger* expected = this;
+
+   [[maybe_unused]] auto const result{active_logger.compare_exchange_strong(expected, nullptr)};
+   assert(result && "promise::Logger destroyed out of order (another logger was installed)");
+}
+
+void
+Logger::SetHandler(LogHandler handler) {
+   auto shared = handler ? std::make_shared<LogHandler>(std::move(handler)) : nullptr;
+
+   std::scoped_lock lock{mutex_};
+   handler_ = std::move(shared);
+}
+
+void
+Logger::DefaultSink(LogLevel level, std::string_view message) {
+   if (level == LogLevel::ERR) {
+      std::cerr << "[jsprocpp][error] " << message << '\n';
+
+      // Error diagnostics report caller bugs (dropped handle, leaks, ...): fail loudly in debug
+      // builds. Install a handler with promise::SetLogHandler() to take over the policy.
+      assert(false && "jsprocpp: error diagnostic emitted (see the [jsprocpp][error] line)");
+   } else {
+      std::cerr << "[jsprocpp][info] " << message << '\n';
+   }
+}
+
+void
+Logger::Emit(LogLevel level, std::string_view message) noexcept {
+   try {
+      std::shared_ptr<LogHandler> handler{};
+      {
+         // The handler is copied out and invoked without holding the lock so that a handler which
+         // logs (or reconfigures logging) cannot deadlock.
+         std::scoped_lock lock{mutex_};
+         handler = handler_;
+      }
+
+      if (handler && *handler) {
+         (*handler)(level, message);
+         return;
+      }
+
+      DefaultSink(level, message);
+   } catch (...) {
+      // Diagnostics must never escape a destructor.
+   }
+}
+
 void
 Log(LogLevel level, std::string_view message) noexcept {
-   Logger::Instance()->Emit(level, message);
+   if (Logger* const logger = active_logger) {
+      logger->Emit(level, message);
+   }
 }
 
 void
 SetLogHandler(LogHandler handler) {
-   Logger::Instance()->SetHandler(std::move(handler));
+   if (Logger* const logger = active_logger) {
+      logger->SetHandler(std::move(handler));
+   }
 }
 
 }  // namespace promise

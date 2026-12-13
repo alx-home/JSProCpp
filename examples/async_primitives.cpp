@@ -7,6 +7,9 @@
 
 int
 main() {
+   // Enables diagnostics for the whole program; without it Log() is a no-op.
+   promise::Logger logger{};
+
    promise::Mutex mutex;
    int            total = 0;
 

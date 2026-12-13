@@ -7,6 +7,9 @@
 
 int
 main() {
+   // Enables diagnostics for the whole program; without it Log() is a no-op.
+   promise::Logger logger{};
+
    promise::Pool<2> pool{"jsprocpp-example"};
 
    // Library diagnostics go through this handler; the default sink asserts on error-level messages.

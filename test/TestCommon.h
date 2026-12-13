@@ -14,6 +14,7 @@
 #include <promise/promise.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <future>
@@ -26,6 +27,11 @@
 #include <variant>
 
 using namespace std::chrono_literals;
+
+/** Multiplier applied to every test deadline; overridden by CMake for sanitizer builds. */
+#ifndef JSPROCPP_TEST_TIMEOUT_SCALE
+#   define JSPROCPP_TEST_TIMEOUT_SCALE 1
+#endif
 
 struct TestError : std::runtime_error {
    using std::runtime_error::runtime_error;
@@ -130,6 +136,21 @@ RequireException(std::exception_ptr const& exception) {
    REQUIRE_THROWS_AS(std::rethrow_exception(exception), EXCEPTION);
 }
 
+/**
+ * @brief Multiplies a test timeout by `JSPROCPP_TEST_TIMEOUT_SCALE`.
+ *
+ * Sanitizer builds (especially TSan) run 10-20x slower, so the 2s budget used by the tests is not a
+ * meaningful deadline there. The scale is a compile-time constant, so the tests never depend on the
+ * environment: CMake defines it per build (the sanitizer jobs use 30).
+ *
+ * @param timeout Deadline used by default.
+ * @returns Scaled deadline.
+ */
+constexpr std::chrono::milliseconds
+ScaledTimeout(std::chrono::milliseconds timeout) {
+   return timeout * JSPROCPP_TEST_TIMEOUT_SCALE;
+}
+
 template <class FUN>
 void
 RunWithTimeout(std::chrono::milliseconds timeout, FUN&& fun) {
@@ -146,7 +167,7 @@ RunWithTimeout(std::chrono::milliseconds timeout, FUN&& fun) {
       done->set_value();
    });
 
-   if (future.wait_for(timeout) == std::future_status::timeout) {
+   if (future.wait_for(ScaledTimeout(timeout)) == std::future_status::timeout) {
       worker.detach();
       FAIL("Test timed out");
       return;

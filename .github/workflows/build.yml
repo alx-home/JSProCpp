@@ -310,7 +310,7 @@ jobs:
     permissions:
       contents: read
     # Non-blocking until the first clean run has been triaged; promote to blocking afterwards.
-    continue-on-error: true
+    # Blocking: a sanitizer finding or a failing test must fail the workflow.
     strategy:
       fail-fast: false
       matrix:
@@ -348,6 +348,7 @@ jobs:
           -DJSPROCPP_BUILD_TESTS=ON
           -DJSPROCPP_BUILD_EXAMPLES=ON
           -DJSPROCPP_FETCH_CPPCORO=OFF
+          -DJSPROCPP_TEST_TIMEOUT_SCALE=30
           -DCMAKE_CXX_FLAGS="${{ matrix.flags }} -fno-omit-frame-pointer -g"
           -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.flags }}"
           -DCMAKE_SHARED_LINKER_FLAGS="${{ matrix.flags }}"
@@ -358,9 +359,10 @@ jobs:
       - name: Run tests
         timeout-minutes: 10
         env:
-          TSAN_OPTIONS: halt_on_error=0
-          UBSAN_OPTIONS: print_stacktrace=1
-        run: ctest --test-dir build-san --output-on-failure --timeout 120
+          TSAN_OPTIONS: halt_on_error=1
+          # The suites are clean under UBSan now, so make any new finding fail the job.
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build-san --output-on-failure --timeout 900
 
   windows-tests-msvc:
     name: Windows Debug with cl.exe (tests + examples)

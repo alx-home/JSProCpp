@@ -26,32 +26,58 @@ SOFTWARE.
 
 #include "VPromise.h"
 
-#include <utils/Scoped.h>
-#include <cassert>
+#include <atomic>
+#include <cstddef>
 #include <mutex>
 #include <unordered_set>
 
 namespace promise {
 
 #ifdef JSPROCPP_MEMCHECK
+namespace details {
+/**
+ * @brief State of the promise tracking.
+ *
+ * Owned by `promise::Memcheck()`: the registry lives exactly as long as the guard returned by that
+ * function, so it is neither allocated on the heap nor leaked, and promises created without a guard
+ * are simply not tracked.
+ */
+struct MemcheckRegistry {
+   /** @brief Number of promises currently alive. */
+   std::atomic<std::size_t> counter_{};
+
+#   ifdef JSPROCPP_MEMCHECK_FULL
+   /** @brief Set of active promise pointers for detailed leak reporting. */
+   std::unordered_set<VPromise const*> ptrs_{};
+   /** @brief Guards `ptrs_`. */
+   std::mutex mutex_{};
+#   endif
+};
+
+/**
+ * @brief Registry installed by `promise::Memcheck()`, or nullptr when tracking is disabled.
+ *
+ * Non-owning and trivially destructible, so a promise destroyed during static destruction finds
+ * nullptr and stops tracking instead of touching a destroyed registry.
+ */
+extern std::atomic<MemcheckRegistry*> active_registry;
+}  // namespace details
+
 /**
  * @brief Helper for memory leak detection in debug mode.
  *
- * When enabled, this class tracks the number of active promises and reports leaks on program exit.
+ * When enabled, this class tracks the number of active promises and reports leaks when the
+ * registry that owns it is destroyed.
  */
 struct Refcount {
-   static std::atomic<std::size_t> counter;
 #   ifdef JSPROCPP_MEMCHECK_FULL
-   /**
-    * @brief Set of active promise pointers for detailed leak reporting.
-    */
-   static std::unordered_set<VPromise const*> ptrs;
-   static std::mutex                          mutex;
-   VPromise*                                  ptr_;
+   VPromise* ptr_;
 #   endif
 
    /**
     * @brief Construct a Refcount for a promise pointer.
+    *
+    * Does nothing when no registry is installed (`promise::Memcheck()` not called).
     *
     * @param ptr Pointer to the promise being tracked.
     */
@@ -71,15 +97,30 @@ struct Refcount {
 
 #ifdef JSPROCPP_MEMCHECK
 namespace mmchk {
-struct Check {
-   Check() = default;
+/**
+ * @brief Leak-detection guard owning the tracking registry and reporting leaked promises.
+ *
+ * Declare one instance at the top of `main()` (or use `promise::Memcheck()`) to enable tracking for
+ * the whole program lifetime.
+ */
+class Check {
+public:
+   /** @brief Install this guard's registry and start tracking promises. */
+   Check() noexcept;
+
+   /**
+    * @brief Uninstall the registry and report promises that were never destroyed.
+    */
+   ~Check();
 
    Check(Check&&) noexcept            = delete;
    Check(Check const&)                = delete;
    Check& operator=(Check&&) noexcept = delete;
    Check& operator=(Check const&)     = delete;
 
-   ~Check();
+private:
+   /** @brief Registry installed while this guard is alive. */
+   details::MemcheckRegistry registry_{};
 };
 }  // namespace mmchk
 

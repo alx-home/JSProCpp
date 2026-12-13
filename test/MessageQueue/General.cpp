@@ -66,23 +66,32 @@ TEST_CASE("MessageQueue dispatch runs work and resolves on queue thread", "[Mess
 TEST_CASE("Ensure co_await verifies thread ID consistency in MessageQueue", "[MessageQueue]") {
    promise::MessageQueue queue{"promise-queue-ensure"};
 
+   // Catch2 assertions are not thread-safe: the coroutine resumes on the queue thread, so record
+   // the observation and assert from the test thread.
+   std::atomic<bool> on_queue_thread{false};
+
    WPromise promise{[&]() -> Promise<void> {
       co_await queue.Ensure();
-      REQUIRE(std::this_thread::get_id() == queue.ThreadId());
+      on_queue_thread = (std::this_thread::get_id() == queue.ThreadId());
    }};
 
    promise.WaitDone();
    REQUIRE(promise.Resolved());
+   REQUIRE(on_queue_thread.load());
 }
 
 TEST_CASE("MessageQueue Ensure forwards callables and rejects after stop", "[MessageQueue]") {
    promise::MessageQueue queue{"promise-queue-forward"};
 
-   auto ensure_call =
-     queue.Ensure([&queue]() { REQUIRE(std::this_thread::get_id() == queue.ThreadId()); });
+   std::atomic<bool> forwarded_on_queue_thread{false};
+
+   auto ensure_call = queue.Ensure([&queue, &forwarded_on_queue_thread]() {
+      forwarded_on_queue_thread = (std::this_thread::get_id() == queue.ThreadId());
+   });
 
    ensure_call.WaitDone();
    REQUIRE(ensure_call.Resolved());
+   REQUIRE(forwarded_on_queue_thread.load());
 
    queue.Stop();
    auto ensure_after_stop = queue.Ensure([] {});

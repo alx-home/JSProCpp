@@ -184,10 +184,20 @@ Handle<T, WITH_RESOLVER>::PromiseType::await_transform(FUN&& fun) {
 template <class T, bool WITH_RESOLVER>
 Handle<T, WITH_RESOLVER>::Handle(handle_type handle)
    : handle_{std::move(handle)} {
+   // `parent_` is recorded by AttachParent(), called from the derived constructor: downcasting to
+   // the most-derived type while this base subobject is still being constructed is undefined
+   // behaviour (reported by -fsanitize=vptr).
+}
+
+/**
+ * @brief Records this handle as the owner of its coroutine state.
+ */
+template <class T, bool WITH_RESOLVER>
+void
+Handle<T, WITH_RESOLVER>::AttachParent() noexcept {
    if (handle_) {
       handle_.promise().parent_ = static_cast<details::Promise<T, WITH_RESOLVER>*>(this);
    }
-   // handle_ can be null in case of Catch through
 }
 
 /**

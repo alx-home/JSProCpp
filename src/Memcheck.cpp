@@ -31,24 +31,30 @@ SOFTWARE.
 #include <mutex>
 #include <sstream>
 #include <unordered_set>
-#include <utils/Scoped.h>
 
 namespace promise {
 
 #ifdef JSPROCPP_MEMCHECK
+
+namespace details {
+std::atomic<MemcheckRegistry*> active_registry{nullptr};
+}  // namespace details
 
 /**
  * @brief Construct a Refcount for a promise pointer.
  *
  * @param ptr Pointer to the promise being tracked.
  */
-Refcount::Refcount(VPromise* ptr) {
-   ++counter;
+Refcount::Refcount([[maybe_unused]] VPromise* ptr) {
+   if (details::MemcheckRegistry* const registry = details::active_registry.load()) {
+      ++registry->counter_;
+
 #   ifdef JSPROCPP_MEMCHECK_FULL
-   std::scoped_lock lock{mutex};
-   ptrs.emplace(ptr);
-   ptr_ = ptr;
+      std::scoped_lock lock{registry->mutex_};
+      registry->ptrs_.emplace(ptr);
+      ptr_ = ptr;
 #   endif
+   }
 }
 
 /**
@@ -56,23 +62,30 @@ Refcount::Refcount(VPromise* ptr) {
  * tracking.
  */
 Refcount::~Refcount() {
-   --counter;
+   if (details::MemcheckRegistry* const registry = details::active_registry.load()) {
+      --registry->counter_;
+
 #   ifdef JSPROCPP_MEMCHECK_FULL
-   std::scoped_lock lock{mutex};
-   ptrs.erase(ptr_);
+      std::scoped_lock lock{registry->mutex_};
+      registry->ptrs_.erase(ptr_);
 #   endif
+   }
 }
 
 namespace mmchk {
+
+Check::Check() noexcept { details::active_registry = &registry_; }
+
 Check::~Check() {
-   auto const refcount = Refcount::counter.load();
+   details::active_registry = nullptr;
+
+   auto const refcount = registry_.counter_.load();
 
    if (refcount) {
       std::ostringstream message{};
       message << "Promise: Leak memory detected (" << refcount << " unterminated promises)";
 #   ifdef JSPROCPP_MEMCHECK_FULL
-      auto const& ptrs = Refcount::ptrs;
-      for (auto const& ptr : ptrs) {
+      for (auto const& ptr : registry_.ptrs_) {
          message << "\nAt addr: " << static_cast<void const*>(ptr);
       }
 #   endif
@@ -82,6 +95,7 @@ Check::~Check() {
       assert(false && "jsprocpp: promise leak detected");
    }
 }
+
 }  // namespace mmchk
 
 /**

@@ -96,7 +96,9 @@ TEMPLATE_LIST_TEST_CASE(
          }
       });
 
-      source.WaitAwaited();
+      // Wait for *any* awaiter: the default overload snapshots the current waiter count, so if the
+      // worker registers its continuation first the wait would never observe an increment and hang.
+      source.WaitAwaited(0);
       REQUIRE(source.Awaiters() == 1);
 
       REQUIRE((*resolve)(test_types::ValueFromInt<T>(12)));

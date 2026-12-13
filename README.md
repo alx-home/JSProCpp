@@ -1165,6 +1165,21 @@ Warnings:
 
 ## Diagnostics
 
+Diagnostics are **opt-in**. Declare one `promise::Logger` at the top of `main()`:
+
+```cpp
+#include <promise/promise.h>
+
+int main() {
+	promise::Logger logger;   // enables diagnostics for the rest of the program
+	// ...
+}
+```
+
+Without a logger, `Log()` and `SetLogHandler()` do nothing: no output, no assertion. The library
+therefore owns no global object with a destructor — nothing to construct before `main()`, nothing
+to leak, and no static-destruction-order hazard when a promise outlives the logger.
+
 Every diagnostic carries a `promise::LogLevel`:
 
 - `LogLevel::INFO` — informational, always non-fatal.
@@ -1177,16 +1192,20 @@ or a missing `Detach()`, so it is reported at error level:
 ```cpp
 #include <promise/promise.h>
 
-promise::SetLogHandler([](promise::LogLevel level, std::string_view message) {
-	my_logger().log(level == promise::LogLevel::ERR ? my_logger().error : my_logger().info,
-	                "jsprocpp: {}", message);
-});
+int main() {
+	promise::Logger logger;
 
-// Emit your own diagnostic through the same sink.
-promise::Log(promise::LogLevel::INFO, "worker started");
+	promise::SetLogHandler([](promise::LogLevel level, std::string_view message) {
+		my_logger().log(level == promise::LogLevel::ERR ? my_logger().error : my_logger().info,
+		                "jsprocpp: {}", message);
+	});
 
-// Restore the default sink (tagged stderr + assert on error).
-promise::SetLogHandler({});
+	// Emit your own diagnostic through the same sink.
+	promise::Log(promise::LogLevel::INFO, "worker started");
+
+	// Restore the default sink (tagged stderr + assert on error).
+	promise::SetLogHandler({});
+}
 ```
 
 Notes:
@@ -1195,6 +1214,8 @@ Notes:
   `assert(false && ...)`; `[jsprocpp][info]` lines are only printed.
 - Install a handler to replace that policy (log-and-continue, throw, report to telemetry, ...).
 - Diagnostics never throw and are safe to emit from destructors, even during stack unwinding.
+- Diagnostics emitted after the logger is destroyed are dropped, which is what happens to promises
+  destroyed during static destruction.
 - `Detach()` chains are not reported, and neither are promises that somebody already awaited.
 - `SetLogHandler` is thread-safe and may be called while other threads are emitting diagnostics.
 - The error level is `ERR` rather than `ERROR` because `<wingdi.h>` (via `<windows.h>`) defines
@@ -1259,10 +1280,19 @@ These options define the public `JSPROCPP_MEMCHECK` and `JSPROCPP_MEMCHECK_FULL`
 library and its consumers. They change the promise layout, so both sides must be built with the same
 value (the `PUBLIC` definition takes care of that for CMake and Conan consumers).
 
-To enable runtime leak reporting, add this at the beginning of `main` or `WinMain`:
+Detection is opt-in as well: hold the guard for the whole program. It owns the tracking registry,
+so nothing is allocated and nothing is leaked, and promises created without a guard are not tracked.
 
 ```cpp
+#include <promise/promise.h>
+
+int main() {
 #ifdef JSPROCPP_MEMCHECK
-auto const _{promise::Memcheck()};
+	auto const check = promise::Memcheck();
 #endif
+	// ...
+}
 ```
+
+When the guard is destroyed, leaked promises are reported through `promise::Log` at error level and
+the process asserts.

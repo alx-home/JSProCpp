@@ -59,33 +59,47 @@ TEST_CASE("Pool benchmark: JSProCpp vs std::promise", "[Pool][benchmark]") {
    }
 
    ::Pool<false, pool_size> pool{"bench-std-future"};
+
+   // The mutex, condition variable and result buffer must outlive the dispatched work: a worker
+   // reaches `notify_one()` after releasing the lock, by which time this benchmark invocation may
+   // already have returned. Sharing them through a shared_ptr keeps them alive instead of letting
+   // TSan (rightly) report a use-after-scope on the stack frame.
+   struct SharedState {
+      std::mutex              mutex;
+      std::condition_variable cv;
+      std::vector<int>        values{};
+      int                     pending{0};
+   };
+
+   auto const shared = std::make_shared<SharedState>();
+
    BENCHMARK("std::mutex/std::condition_variable using same Pool") {
       int sum = 0;
 
       for (int i = 0; i < iterations; i += batch_size) {
-         std::vector<int> values{};
-         values.reserve(batch_size);
-
-         std::mutex              mutex;
-         std::condition_variable cv;
-         int                     pending = batch_size;
+         {
+            std::lock_guard<std::mutex> const lock{shared->mutex};
+            shared->values.clear();
+            shared->values.reserve(batch_size);
+            shared->pending = batch_size;
+         }
 
          for (int j = 0; j < batch_size; ++j) {
-            (void)pool.Dispatch([&values, &mutex, &cv, &pending] {
+            (void)pool.Dispatch([shared] {
                {
-                  std::lock_guard<std::mutex> lock{mutex};
-                  values.emplace_back(1);
-                  --pending;
+                  std::lock_guard<std::mutex> const lock{shared->mutex};
+                  shared->values.emplace_back(1);
+                  --shared->pending;
                }
 
-               cv.notify_one();
+               shared->cv.notify_one();
             });
          }
 
-         std::unique_lock<std::mutex> lock{mutex};
-         cv.wait(lock, [&pending] { return pending == 0; });
+         std::unique_lock<std::mutex> lock{shared->mutex};
+         shared->cv.wait(lock, [shared] { return shared->pending == 0; });
 
-         for (auto const value : values) {
+         for (auto const value : shared->values) {
             sum += value;
          }
       }

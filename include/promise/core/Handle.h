@@ -213,6 +213,16 @@ protected:
     */
    explicit Handle(handle_type handle);
 
+protected:
+   /**
+    * @brief Records this handle as the owner of its coroutine promise_state.
+    *
+    * @note Called from the *derived* constructor body, never from the base constructor: the
+    *       downcast below is only valid once the most-derived object exists, and doing it earlier
+    *       is undefined behaviour that `-fsanitize=vptr` reports.
+    */
+   void AttachParent() noexcept;
+
 public:
    /**
     * @brief Check if resolved using an existing lock.

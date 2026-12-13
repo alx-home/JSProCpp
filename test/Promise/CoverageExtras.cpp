@@ -41,17 +41,16 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
+      // The executable installs the checker in main(), so a nested guard would replace the active
+      // registry and silently disable leak tracking for the rest of the suite. Exercise the path
+      // against the registry that is already installed instead.
       REQUIRE_NOTHROW([&] {
-         auto guard = promise::Memcheck();
-
          auto done = Promise<void>::Resolve();
          done.WaitDone();
 
          auto value = Promise<T>::Resolve(test_types::ValueFromInt<T>(7));
          value.WaitDone();
          REQUIRE(value.Value() == test_types::ValueFromInt<T>(7));
-
-         (void)guard;
       }());
    });
 }

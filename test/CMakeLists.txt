@@ -43,7 +43,13 @@ file(GLOB_RECURSE JSPROCPP_TEST_SOURCES CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/Pool/*.cpp"
 )
 
-add_executable(JSProCpp_test ${JSPROCPP_TEST_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiation.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiationOptOut.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/WindowsMacroSafety.cpp")
+add_executable(JSProCpp_test ${JSPROCPP_TEST_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/Main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiation.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiationOptOut.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/WindowsMacroSafety.cpp")
+
+# Sanitizer builds run 10-20x slower: scale every per-test deadline instead of relaxing the sources.
+set(JSPROCPP_TEST_TIMEOUT_SCALE 1 CACHE STRING "Multiplier applied to the test deadlines")
+target_compile_definitions(JSProCpp_test PRIVATE
+   JSPROCPP_TEST_TIMEOUT_SCALE=${JSPROCPP_TEST_TIMEOUT_SCALE}
+)
 
 target_include_directories(JSProCpp_test PRIVATE
    ${CMAKE_CURRENT_SOURCE_DIR}
@@ -51,7 +57,7 @@ target_include_directories(JSProCpp_test PRIVATE
 
 target_link_libraries(JSProCpp_test PRIVATE
    alx-home::jsprocpp
-   Catch2::Catch2WithMain
+   Catch2::Catch2
 )
 
 set(JSPROCPP_HAS_CPPCORO_BENCHMARK_VALUE 0)

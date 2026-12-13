@@ -49,6 +49,8 @@ Promise<T, WITH_RESOLVER>::Promise(handle_type handle)
    , Refcount(this)
 #endif
 {
+   // Back-link the coroutine state to this object now that the most-derived type exists.
+   this->AttachParent();
 }
 
 /**
