@@ -362,7 +362,20 @@ jobs:
           TSAN_OPTIONS: halt_on_error=1
           # The suites are clean under UBSan now, so make any new finding fail the job.
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: ctest --test-dir build-san --output-on-failure --timeout 900
+        run: |
+          set -euo pipefail
+          # ThreadSanitizer maps fixed memory ranges and aborts at start-up ("unexpected memory
+          # mapping") when the kernel hands out 32 bits of ASLR entropy, which is the
+          # ubuntu-24.04 default: the suite then fails in about a second without running a single
+          # test. Lowering the entropy for this job, or disabling ASLR for the test process when
+          # the setting is not writable, is what lets it run at all - the finding must decide the
+          # outcome, not the runtime.
+          if sudo sysctl -w vm.mmap_rnd_bits=28 2>/dev/null; then
+            ctest --test-dir build-san --output-on-failure --timeout 900
+          else
+            echo "vm.mmap_rnd_bits is read-only here; disabling ASLR for the test process." >&2
+            setarch "$(uname -m)" -R ctest --test-dir build-san --output-on-failure --timeout 900
+          fi
 
   windows-tests-msvc:
     name: Windows Debug with cl.exe (tests + examples)
