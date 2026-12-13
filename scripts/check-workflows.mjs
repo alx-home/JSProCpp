@@ -29,6 +29,10 @@
  *     step) guarded by `head.repo.fork == false` or a `github.repository` equality check.
  *  5. A checkout must set `persist-credentials: false` unless the job intentionally pushes.
  *
+ * Workflows are parsed by hand rather than with regular expressions: every check looks for a known
+ * prefix at a known position, which cannot backtrack, so a crafted workflow line cannot turn this
+ * job into a denial of service.
+ *
  * Usage: node scripts/check-workflows.mjs [--root <path>]
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -51,28 +55,32 @@ const STEP_BLOCK_END_INDENT = 5;
 const CHECKOUT_LOOKBEHIND = 3;
 /** Lines inspected after a checkout line, so its `with:` block is seen. */
 const CHECKOUT_LOOKAHEAD = 12;
+/** Length of an abbreviated or full git commit SHA. */
+const COMMIT_SHA_LENGTH = 40;
+/** Width of a job key indentation (`  job:`). */
+const JOB_KEY_INDENT = 2;
+/** Width of a step marker indentation (`      - name:`). */
+const STEP_MARKER_INDENT = 6;
 
-const WORKFLOW_FILE = /\.ya?ml$/i;
-const ACTION_PIN = /^[0-9a-f]{40}$/i;
-const ACTION_USE = /^\s*-?\s*uses:\s*(\S+)/;
-const CHECKOUT_USE = /^\s*-?\s*uses:\s*actions\/checkout@/;
-const PERSIST_CREDENTIALS_DISABLED = /persist-credentials:\s*false/;
-const ALLOW_PERSIST_MARKER = /ci:allow-persist-credentials/;
-const SECRET_REFERENCE = /secrets\.\w+/;
-const FORBIDDEN_TRIGGER = /pull_request_target|\bworkflow_run\b/;
-const COMMENT_LINE = /^\s*#/;
-const ON_BLOCK = /^on:[ \t]*$/;
-const ON_INLINE = /^on:[ \t]*\[([^\]]*)\]/;
-const PULL_REQUEST_TRIGGER = /^\s*pull_request\s*:/;
+const WORKFLOW_SUFFIXES = ['.yml', '.yaml'];
+const HEX_DIGITS = '0123456789abcdef';
+const COMMENT_MARKER = '#';
+const USES_KEY = 'uses:';
+const PERMISSIONS_KEY = 'permissions:';
+const IF_KEY = 'if:';
 const PULL_REQUEST_NAME = 'pull_request';
-const IF_LINE = /^\s*if:\s*(.*)$/;
-const FOLDED_SCALAR = /^[>|][-+]?$/;
-const STATEMENT_END = /:\s*$/;
-const FORK_GUARD = /fork\s*==\s*false/;
-const REPOSITORY_GUARD = /github\.repository\s*==/;
-const TOP_LEVEL_PERMISSIONS = /^permissions:\s*$/m;
-const JOB_HEADER = /^ {2}[A-Za-z0-9_-]+:\s*$/;
-const STEP_HEADER = /^ {6}- /;
+const PULL_REQUEST_KEY = 'pull_request:';
+const PULL_REQUEST_TARGET = 'pull_request_target';
+const WORKFLOW_RUN = 'workflow_run';
+const SECRET_PREFIX = 'secrets.';
+const CHECKOUT_ACTION = 'actions/checkout@';
+const PERSIST_CREDENTIALS_KEY = 'persist-credentials:';
+const ALLOW_PERSIST_MARKER = 'ci:allow-persist-credentials';
+const FOLDED_SCALARS = '>|';
+const FOLDED_MODIFIERS = '-+';
+const BLANKS = ' \t';
+const STEP_MARKER = '- ';
+const STATEMENT_END = ':';
 
 /**
  * @param {string} text Line to print on stdout.
@@ -90,10 +98,16 @@ function writeErrorLine(text) {
 
 /**
  * @param {string} rawLine Source line.
- * @returns {number} Number of leading whitespace characters.
+ * @returns {number} Number of leading spaces and tabs.
  */
 function indentation(rawLine) {
-   return rawLine.length - rawLine.trimStart().length;
+   let index = 0;
+
+   while (index < rawLine.length && BLANKS.includes(rawLine[index])) {
+      index += 1;
+   }
+
+   return index;
 }
 
 /**
@@ -102,6 +116,96 @@ function indentation(rawLine) {
  */
 function isBlank(rawLine) {
    return rawLine.trim() === '';
+}
+
+/**
+ * @param {string} text Text to test.
+ * @param {string} prefix Prefix to test for.
+ * @returns {boolean} Whether `text` starts with `prefix`.
+ */
+function startsWith(text, prefix) {
+   return text.startsWith(prefix);
+}
+
+/**
+ * Removes the leading blanks of a line.
+ *
+ * @param {string} rawLine Source line.
+ * @returns {string} The line without its indentation.
+ */
+function trimmedStart(rawLine) {
+   return rawLine.slice(indentation(rawLine));
+}
+
+/**
+ * Reads the value of a `key: value` line.
+ *
+ * @param {string} rawLine Source line.
+ * @param {string} key Key including the colon.
+ * @returns {string|null} The value without its leading blanks, or null when the line is not that key.
+ */
+function keyedValue(rawLine, key) {
+   const line = trimmedStart(rawLine);
+
+   if (!startsWith(line, key)) {
+      return null;
+   }
+
+   return line.slice(key.length).trimStart();
+}
+
+/**
+ * @param {string} text Text to test.
+ * @param {string} suffix Suffix to test for.
+ * @returns {boolean} Whether `text` ends with `suffix`, ignoring case.
+ */
+function endsWithIgnoreCase(text, suffix) {
+   if (text.length < suffix.length) {
+      return false;
+   }
+
+   return text.slice(text.length - suffix.length).toLowerCase() === suffix.toLowerCase();
+}
+
+/**
+ * @param {string} entry Directory entry name.
+ * @returns {boolean} Whether the name is a workflow file.
+ */
+function isWorkflowFile(entry) {
+   for (const suffix of WORKFLOW_SUFFIXES) {
+      if (endsWithIgnoreCase(entry, suffix)) {
+         return true;
+      }
+   }
+
+   return false;
+}
+
+/**
+ * @param {string} text Candidate commit SHA.
+ * @returns {boolean} Whether the text is exactly 40 hexadecimal digits.
+ */
+function isCommitSha(text) {
+   if (text.length !== COMMIT_SHA_LENGTH) {
+      return false;
+   }
+
+   for (const character of text) {
+      if (!HEX_DIGITS.includes(character.toLowerCase())) {
+         return false;
+      }
+   }
+
+   return true;
+}
+
+/**
+ * @param {string} text Text to search.
+ * @param {string} needle Text to find.
+ * @returns {boolean} Whether the text contains the needle.
+ */
+function contains(text, needle) {
+   return text.includes(needle);
 }
 
 /**
@@ -140,7 +244,7 @@ function workflowDirectories(rootPath) {
  */
 function collectWorkflowFiles(directory, files) {
    for (const entry of readdirSync(directory)) {
-      if (WORKFLOW_FILE.test(entry)) {
+      if (isWorkflowFile(entry)) {
          files.push(join(directory, entry));
       }
    }
@@ -163,14 +267,54 @@ function workflowFiles(rootPath) {
 }
 
 /**
+ * Reads the first whitespace-delimited token of `text`.
+ *
+ * @param {string} text Text to read.
+ * @returns {string} The token, or an empty string when there is none.
+ */
+function firstToken(text) {
+   for (const [index, character] of [...text].entries()) {
+      if (BLANKS.includes(character)) {
+         return text.slice(0, index);
+      }
+   }
+
+   return text;
+}
+
+/**
+ * Reads the value of a `uses:` line, accepting the `- uses:` marker.
+ *
+ * @param {string} rawLine Source line.
+ * @returns {string|null} The action reference, or null when the line has no `uses:` key.
+ */
+function usesValue(rawLine) {
+   let line = trimmedStart(rawLine);
+
+   if (startsWith(line, STEP_MARKER)) {
+      line = line.slice(STEP_MARKER.length).trimStart();
+   }
+
+   const value = keyedValue(line, USES_KEY);
+
+   if (value === null) {
+      return null;
+   }
+
+   // `uses: owner/action@ref # comment` => `owner/action@ref`.
+   return firstToken(value);
+}
+
+/**
  * @param {string[]} lines Lines that follow the `on:` key.
  * @returns {boolean} True when an inline `on: [pull_request]` form is used.
  */
 function hasInlinePullRequest(lines) {
    for (const raw of lines) {
-      const inline = ON_INLINE.exec(raw);
-      if (inline) {
-         return inline[1].includes(PULL_REQUEST_NAME);
+      const value = keyedValue(raw, 'on:');
+
+      if (value !== null && startsWith(value, '[')) {
+         return contains(value, PULL_REQUEST_NAME);
       }
    }
 
@@ -187,7 +331,7 @@ function hasPullRequestTrigger(lines) {
          return false;
       }
 
-      if (PULL_REQUEST_TRIGGER.test(raw)) {
+      if (startsWith(trimmedStart(raw), PULL_REQUEST_KEY)) {
          return true;
       }
    }
@@ -203,13 +347,43 @@ function hasPullRequestTrigger(lines) {
  */
 function triggersOnPullRequest(text) {
    const lines = text.split(NEWLINE);
-   const start = lines.findIndex(raw => ON_BLOCK.test(raw));
+   const start = lines.findIndex(raw => startsWith(trimmedStart(raw), 'on:') && trimmedStart(raw).trim() === 'on:');
 
    if (start === -1) {
       return hasInlinePullRequest(lines);
    }
 
    return hasPullRequestTrigger(lines.slice(start + 1));
+}
+
+/**
+ * @param {string} rawLine Source line.
+ * @returns {boolean} True when the line is a job key (`  name:`).
+ */
+function isJobHeader(rawLine) {
+   if (isBlank(rawLine) || indentation(rawLine) !== JOB_KEY_INDENT) {
+      return false;
+   }
+
+   const line = trimmedStart(rawLine);
+
+   if (!line.endsWith(STATEMENT_END)) {
+      return false;
+   }
+
+   return line.length > STATEMENT_END.length;
+}
+
+/**
+ * @param {string} rawLine Source line.
+ * @returns {boolean} True when the line opens a step (`      - ...`).
+ */
+function isStepHeader(rawLine) {
+   if (isBlank(rawLine) || indentation(rawLine) !== STEP_MARKER_INDENT) {
+      return false;
+   }
+
+   return startsWith(trimmedStart(rawLine), STEP_MARKER);
 }
 
 /**
@@ -236,20 +410,20 @@ function extendBlock(blocks, current, raw, stopAtIndent) {
 }
 
 /**
- * Splits text into blocks introduced by `header`, ending each at the first line indented at most
+ * Splits text into blocks introduced by `isHeader`, ending each at the first line indented at most
  * `stopAtIndent`.
  *
  * @param {string} text Source text.
- * @param {RegExp} header Matches the start of a block.
+ * @param {(rawLine: string) => boolean} isHeader Matches the start of a block.
  * @param {number} stopAtIndent Indentation that closes a block.
  * @returns {{header: string, body: string}[]} Blocks in source order.
  */
-function splitBlocks(text, header, stopAtIndent) {
+function splitBlocks(text, isHeader, stopAtIndent) {
    const blocks = [];
    let current = null;
 
    for (const raw of text.split(NEWLINE)) {
-      if (header.test(raw)) {
+      if (isHeader(raw)) {
          if (current) {
             blocks.push(current);
          }
@@ -290,6 +464,24 @@ function foldedIfValue(lines, index) {
 }
 
 /**
+ * @param {string} value Raw `if:` value.
+ * @returns {boolean} True when the value opens a folded or literal block scalar.
+ */
+function isFoldedScalar(value) {
+   if (value === '' || !FOLDED_SCALARS.includes(value[0])) {
+      return false;
+   }
+
+   const modifier = value[1];
+
+   if (modifier === undefined) {
+      return value.length === 1;
+   }
+
+   return value.length === 2 && FOLDED_MODIFIERS.includes(modifier);
+}
+
+/**
  * Extracts the value of a block's `if:` expression.
  *
  * @param {string} block Block source.
@@ -297,18 +489,34 @@ function foldedIfValue(lines, index) {
  */
 function blockIfExpression(block) {
    const lines = block.split(NEWLINE);
-   const index = lines.findIndex(raw => IF_LINE.test(raw));
+   const index = lines.findIndex(raw => keyedValue(raw, IF_KEY) !== null);
 
    if (index === -1) {
       return '';
    }
 
-   const value = IF_LINE.exec(lines[index])[1].trim();
-   if (value !== '' && !FOLDED_SCALAR.test(value)) {
+   const value = keyedValue(lines[index], IF_KEY).trim();
+   if (value !== '' && !isFoldedScalar(value)) {
       return value;
    }
 
    return foldedIfValue(lines, index);
+}
+
+/**
+ * @param {string} text Text to normalise.
+ * @returns {string} The text without blanks, so guard expressions compare by content.
+ */
+function withoutBlanks(text) {
+   let result = '';
+
+   for (const character of text) {
+      if (!BLANKS.includes(character)) {
+         result += character;
+      }
+   }
+
+   return result;
 }
 
 /**
@@ -318,8 +526,9 @@ function blockIfExpression(block) {
  * @returns {boolean} Whether the block is guarded.
  */
 function guardsUntrustedRefs(block) {
-   const expression = blockIfExpression(block);
-   return FORK_GUARD.test(expression) || REPOSITORY_GUARD.test(expression);
+   const expression = withoutBlanks(blockIfExpression(block));
+
+   return contains(expression, 'fork==false') || contains(expression, 'github.repository==');
 }
 
 /**
@@ -332,7 +541,8 @@ function guardsUntrustedRefs(block) {
  */
 function checkForbiddenTriggers(lines, report) {
    for (const [index, raw] of lines.entries()) {
-      if (!COMMENT_LINE.test(raw) && FORBIDDEN_TRIGGER.test(raw)) {
+      if (!startsWith(trimmedStart(raw), COMMENT_MARKER)
+         && (contains(raw, PULL_REQUEST_TARGET) || contains(raw, WORKFLOW_RUN))) {
          report('pull_request_target / workflow_run is forbidden (secrets next to PR code)', index + 1);
       }
    }
@@ -345,7 +555,7 @@ function checkForbiddenTriggers(lines, report) {
  */
 function checkActionReference(reference, lineNumber, report) {
    const separator = reference.lastIndexOf('@');
-   const pinned = separator !== -1 && ACTION_PIN.test(reference.slice(separator + 1));
+   const pinned = separator !== -1 && isCommitSha(reference.slice(separator + 1));
 
    if (!pinned) {
       report(`action is not pinned to a commit SHA: ${reference}`, lineNumber);
@@ -358,9 +568,10 @@ function checkActionReference(reference, lineNumber, report) {
  */
 function checkActionPins(lines, report) {
    for (const [index, raw] of lines.entries()) {
-      const use = ACTION_USE.exec(raw);
-      if (use) {
-         checkActionReference(use[1], index + 1, report);
+      const reference = usesValue(raw);
+
+      if (reference !== null) {
+         checkActionReference(reference, index + 1, report);
       }
    }
 }
@@ -371,16 +582,33 @@ function checkActionPins(lines, report) {
  */
 function checkCheckoutCredentials(lines, report) {
    for (const [index, raw] of lines.entries()) {
-      if (CHECKOUT_USE.test(raw)) {
-         const from = Math.max(0, index - CHECKOUT_LOOKBEHIND);
-         const step = lines.slice(from, index + CHECKOUT_LOOKAHEAD).join(BLOCK_JOIN);
-         // Jobs that intentionally push must opt out explicitly, so the exception stays visible.
-         const intentional = ALLOW_PERSIST_MARKER.test(step);
+      const reference = usesValue(raw);
 
-         if (!intentional && !PERSIST_CREDENTIALS_DISABLED.test(step)) {
-            report('checkout must set persist-credentials: false', index + 1);
-         }
+      if (reference !== null && startsWith(reference, CHECKOUT_ACTION)) {
+         checkCheckoutStep(lines, index, report);
       }
+   }
+}
+
+/**
+ * Verifies that the checkout step starting at `index` does not persist credentials.
+ *
+ * @param {string[]} lines Workflow lines.
+ * @param {number} index Index of the `uses: actions/checkout@...` line.
+ * @param {Report} report Failure sink.
+ */
+function checkCheckoutStep(lines, index, report) {
+   const from = Math.max(0, index - CHECKOUT_LOOKBEHIND);
+   const step = lines.slice(from, index + CHECKOUT_LOOKAHEAD);
+   // Jobs that intentionally push must opt out explicitly, so the exception stays visible.
+   const intentional = step.some(line => contains(line, ALLOW_PERSIST_MARKER));
+   const disablesCredentials = step.some(line => {
+      const value = keyedValue(line, PERSIST_CREDENTIALS_KEY);
+      return value !== null && firstToken(value) === 'false';
+   });
+
+   if (!intentional && !disablesCredentials) {
+      report('checkout must set persist-credentials: false', index + 1);
    }
 }
 
@@ -389,7 +617,27 @@ function checkCheckoutCredentials(lines, report) {
  * @returns {string} Job identifier without the trailing colon.
  */
 function jobName(job) {
-   return job.header.replace(STATEMENT_END, '');
+   const name = job.header;
+
+   if (name.endsWith(STATEMENT_END)) {
+      return name.slice(0, name.length - STATEMENT_END.length);
+   }
+
+   return name;
+}
+
+/**
+ * @param {string} text Text to scan for a `secrets.*` reference.
+ * @returns {boolean} Whether the text references the secrets context.
+ */
+function referencesSecrets(text) {
+   const start = text.indexOf(SECRET_PREFIX);
+
+   if (start === -1) {
+      return false;
+   }
+
+   return text.length > start + SECRET_PREFIX.length;
 }
 
 /**
@@ -401,7 +649,7 @@ function hasUnguardedSecretStep(steps) {
       return true;
    }
 
-   return steps.some(step => SECRET_REFERENCE.test(step.body) && !guardsUntrustedRefs(step.body));
+   return steps.some(step => referencesSecrets(step.body) && !guardsUntrustedRefs(step.body));
 }
 
 /**
@@ -409,12 +657,12 @@ function hasUnguardedSecretStep(steps) {
  * @param {Report} report Failure sink.
  */
 function checkJobSecrets(job, report) {
-   if (!SECRET_REFERENCE.test(job.body) || guardsUntrustedRefs(job.body)) {
+   if (!referencesSecrets(job.body) || guardsUntrustedRefs(job.body)) {
       return;
    }
 
    // Fall back to per-step guards: only the steps that touch secrets must be gated.
-   const steps = splitBlocks(job.body, STEP_HEADER, STEP_BLOCK_END_INDENT);
+   const steps = splitBlocks(job.body, isStepHeader, STEP_BLOCK_END_INDENT);
    if (hasUnguardedSecretStep(steps)) {
       const name = jobName(job);
       report(`job "${name}" uses secrets in a pull_request workflow without a fork/repository guard`);
@@ -427,10 +675,18 @@ function checkJobSecrets(job, report) {
  */
 function checkSecretGuards(text, report) {
    if (triggersOnPullRequest(text)) {
-      for (const job of splitBlocks(text, JOB_HEADER, JOB_BLOCK_END_INDENT)) {
+      for (const job of splitBlocks(text, isJobHeader, JOB_BLOCK_END_INDENT)) {
          checkJobSecrets(job, report);
       }
    }
+}
+
+/**
+ * @param {string[]} lines Workflow lines.
+ * @returns {boolean} True when a top-level `permissions:` key is present.
+ */
+function hasTopLevelPermissions(lines) {
+   return lines.some(raw => !isBlank(raw) && indentation(raw) === 0 && trimmedStart(raw).trim() === PERMISSIONS_KEY);
 }
 
 /**
@@ -446,7 +702,7 @@ function formatFailure(relative, message, lineNumber) {
       location.push(String(lineNumber));
    }
 
-   return `${location.join(':')}: ${message}`;
+   return `${location.join(STATEMENT_END)}: ${message}`;
 }
 
 /**
@@ -465,7 +721,7 @@ function checkWorkflowFile(file, relative, failures) {
    checkActionPins(lines, report);
    checkCheckoutCredentials(lines, report);
 
-   if (!TOP_LEVEL_PERMISSIONS.test(text)) {
+   if (!hasTopLevelPermissions(lines)) {
       failures.push(formatFailure(relative, 'missing top-level `permissions:` block'));
    }
 
