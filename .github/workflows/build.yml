@@ -363,18 +363,48 @@ jobs:
           # The suites are clean under UBSan now, so make any new finding fail the job.
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
         run: |
-          set -euo pipefail
-          # ThreadSanitizer maps fixed memory ranges and aborts at start-up ("unexpected memory
-          # mapping") when the kernel hands out 32 bits of ASLR entropy, which is the
-          # ubuntu-24.04 default: the suite then fails in about a second without running a single
-          # test. Lowering the entropy for this job, or disabling ASLR for the test process when
-          # the setting is not writable, is what lets it run at all - the finding must decide the
-          # outcome, not the runtime.
-          if sudo sysctl -w vm.mmap_rnd_bits=28 2>/dev/null; then
-            ctest --test-dir build-san --output-on-failure --timeout 900
-          else
-            echo "vm.mmap_rnd_bits is read-only here; disabling ASLR for the test process." >&2
-            setarch "$(uname -m)" -R ctest --test-dir build-san --output-on-failure --timeout 900
+          set -uo pipefail
+
+          # ThreadSanitizer maps its shadow at fixed addresses and dies at start-up ("unexpected
+          # memory mapping") when the kernel hands out too much ASLR entropy, which is the
+          # ubuntu-24.04 default. The suite then reports a failure in under a second without
+          # running a single test, so the runtime - not the code - decides the outcome. Lower the
+          # entropy, and disable ASLR for the test process as well for TSan, because the sysctl is
+          # a host-wide knob the runner image may clamp or reset.
+          sudo sysctl -w vm.mmap_rnd_bits=28 ||
+            echo "::warning::vm.mmap_rnd_bits is not writable; relying on setarch -R"
+
+          case "${{ matrix.flags }}" in
+            *thread*) runner() { setarch "$(uname -m)" -R "$@"; } ;;
+            *) runner() { "$@"; } ;;
+          esac
+
+          # Check annotations can be read without the job log, so a failure here stays diagnosable
+          # from the outside instead of showing up as a bare exit code.
+          annotate() {
+            echo "::error title=$1::$(head -c 4000 "$2" | sed -e 's/%/%25/g' -e 's/\r//g' |
+              awk '{ printf "%s%%0A", $0 }')"
+          }
+
+          echo "vm.mmap_rnd_bits=$(cat /proc/sys/vm/mmap_rnd_bits)"
+
+          # Listing the tests only initialises the sanitizer runtime, so it separates a start-up
+          # abort from a test that actually ran and failed.
+          startup_log="$RUNNER_TEMP/sanitizer-startup.log"
+          test_exe=$(find build-san/test -maxdepth 1 -type f -name JSProCpp_test | head -n 1)
+          if [ -n "$test_exe" ] && ! runner "$test_exe" --list-tests > /dev/null 2> "$startup_log"; then
+            annotate "Sanitizer runtime cannot start" "$startup_log"
+            exit 1
+          fi
+
+          tests_log="$RUNNER_TEMP/tests.log"
+          # Keep the per-test timeout below the 10 minute step budget: a hung test is then
+          # reported by ctest (and annotated) instead of being killed with the whole step.
+          runner ctest --test-dir build-san --output-on-failure --timeout 540 2>&1 | tee "$tests_log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            annotate "Test run failed" "$tests_log"
+            exit "$status"
           fi
 
   windows-tests-msvc:
