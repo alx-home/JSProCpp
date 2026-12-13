@@ -309,7 +309,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-    # Non-blocking until the first clean run has been triaged; promote to blocking afterwards.
     # Blocking: a sanitizer finding or a failing test must fail the workflow.
     strategy:
       fail-fast: false

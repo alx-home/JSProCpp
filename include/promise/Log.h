@@ -121,7 +121,8 @@ public:
    void Emit(LogLevel level, std::string_view message) noexcept;
 
 private:
-   /** @brief Default sink: prefix-tagged stderr, plus a debug assertion for error-level messages. */
+   /** @brief Default sink: prefix-tagged stderr, plus a debug assertion for error-level messages.
+    */
    static void DefaultSink(LogLevel level, std::string_view message);
 
    mutable std::mutex          mutex_{};
