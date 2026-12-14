@@ -89,12 +89,16 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto no_arg = MakePromise([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(3); });
+      auto no_arg = MakePromise([]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(3);
+      });
       REQUIRE(no_arg.Resolved());
       REQUIRE(no_arg.Value() == test_types::ValueFromInt<T>(3));
 
       auto one_value_arg = MakePromise(
-        [](T value) -> Promise<T> { co_return test_types::BumpValue(value, 2); },
+        [](T value) -> Promise<T> {
+           co_return test_types::BumpValue(value, 2);
+        },
         test_types::ValueFromInt<T>(4)
       );
       REQUIRE(one_value_arg.Resolved());
@@ -141,8 +145,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto [pending_sync_throw, resolve_sync_throw, reject_sync_throw] = promise::Create<T>();
-      auto sync_throw_chain =
-        pending_sync_throw.Then([](T) -> T { throw CatchError{"pending then sync throw"}; });
+      auto sync_throw_chain = pending_sync_throw.Then([](T) -> T {
+         throw CatchError{"pending then sync throw"};
+      });
       pending_sync_throw.WaitAwaited(0);
       REQUIRE((*resolve_sync_throw)(test_types::ValueFromInt<T>(5)));
       REQUIRE_FALSE((*reject_sync_throw)(std::make_exception_ptr(TestError{"ignored"})));
@@ -161,8 +166,9 @@ TEMPLATE_LIST_TEST_CASE(
       RequireException<CatchError>(async_throw_chain.Exception());
 
       auto [pending_then_void, resolve_then_void, reject_then_void] = promise::Create<void>();
-      auto then_void_to_async =
-        pending_then_void.Then([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(19); });
+      auto then_void_to_async = pending_then_void.Then([]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(19);
+      });
       pending_then_void.WaitAwaited(0);
       REQUIRE((*resolve_then_void)());
       REQUIRE_FALSE((*reject_then_void)(std::make_exception_ptr(TestError{"ignored"})));

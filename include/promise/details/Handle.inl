@@ -236,7 +236,9 @@ template <class T, bool WITH_RESOLVER>
 void
 Handle<T, WITH_RESOLVER>::WaitDone() {
    std::shared_lock lock{mutex_};
-   cv_.wait(lock, [this, &lock]() constexpr { return this->IsDone(lock) && this->Done(lock); });
+   cv_.wait(lock, [this, &lock]() constexpr {
+      return this->IsDone(lock) && this->Done(lock);
+   });
 }
 
 /**
@@ -260,7 +262,6 @@ Handle<T, WITH_RESOLVER>::WaitAwaited(
       return (self.use_count_ > last_count) || self.abandoned_;
    });
 }
-
 
 /**
  * @brief Check if rejected using an existing lock.

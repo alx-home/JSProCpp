@@ -53,7 +53,9 @@ TEMPLATE_LIST_TEST_CASE(
                            });
 
          if constexpr (std::is_same_v<T, Matrix::String>) {
-            return std::move(rejected).Then([](Matrix::String const& value) { return value; });
+            return std::move(rejected).Then([](Matrix::String const& value) {
+               return value;
+            });
          } else {
             return std::move(rejected).Then([](test_types::VariantWithString<T> const& value) {
                REQUIRE(std::holds_alternative<Matrix::String>(value));
@@ -113,7 +115,9 @@ TEST_CASE(
    RunWithTimeout(2s, [&] {
       auto rejected_source = Promise<void>::Reject<TestError>("then rejected lvalue");
 
-      auto chained = rejected_source.Then([]() -> Promise<int> { co_return 1; });
+      auto chained = rejected_source.Then([]() -> Promise<int> {
+         co_return 1;
+      });
 
       REQUIRE(chained.Rejected());
       RequireException<TestError>(chained.Exception());
@@ -129,7 +133,9 @@ TEMPLATE_LIST_TEST_CASE(
    RunWithTimeout(2s, [&] {
       auto resolved_source = Promise<T>::Resolve(test_types::ValueFromInt<T>(55));
 
-      auto chained = resolved_source.Finally([]() -> Promise<void> { co_return; });
+      auto chained = resolved_source.Finally([]() -> Promise<void> {
+         co_return;
+      });
 
       REQUIRE(chained.Resolved());
       REQUIRE(chained.Value() == test_types::ValueFromInt<T>(55));

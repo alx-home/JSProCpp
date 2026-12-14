@@ -31,7 +31,9 @@ TEST_CASE("Dropping an un-awaited promise reports an error diagnostic", "[Promis
 
       promise::Pool<1> pool{"diagnostic-dispatch"};
       {
-         auto dropped = pool.Dispatch([] { return 0; });
+         auto dropped = pool.Dispatch([] {
+            return 0;
+         });
          (void)dropped;
       }
 

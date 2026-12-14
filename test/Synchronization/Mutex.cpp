@@ -239,7 +239,9 @@ TEST_CASE(
                                         std::unique_lock<std::mutex> lock(cv_mutex);
                                         waiting = true;
                                         cv.notify_all();
-                                        cv.wait(lock, [&] { return !waiting; });
+                                        cv.wait(lock, [&] {
+                                           return !waiting;
+                                        });
                                      }
                                      unlock_called = true;
                                      lock_mutex.UnLock();
@@ -253,13 +255,17 @@ TEST_CASE(
       auto waiter_lock = waiter.Lock();
       REQUIRE_FALSE(waiter_lock.Done());
 
-      auto waiter_task = WPromise{[&]() -> Promise<void> { co_await waiter_lock; }};
+      auto waiter_task = WPromise{[&]() -> Promise<void> {
+         co_await waiter_lock;
+      }};
       REQUIRE_FALSE(waiter_task.Done());
 
       owner.Unlock();
       {
          std::unique_lock<std::mutex> lock(cv_mutex);
-         cv.wait(lock, [&waiting] { return waiting; });
+         cv.wait(lock, [&waiting] {
+            return waiting;
+         });
          REQUIRE_FALSE(unlock_called);
          REQUIRE_FALSE(waiter_task.Done());
          REQUIRE(waiting);

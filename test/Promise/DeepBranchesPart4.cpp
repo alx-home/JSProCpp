@@ -11,7 +11,9 @@ TEST_CASE(
    RunWithTimeout(2s, [&] {
       auto source = TestHelper::CreatePending<void, true>();
       bool called = false;
-      auto chain  = TestHelper::Finally(*source, [&called] { called = true; });
+      auto chain  = TestHelper::Finally(*source, [&called] {
+         called = true;
+      });
 
       source->WaitAwaited(0);
       REQUIRE(TestHelper::Resolve(*source));
@@ -114,8 +116,9 @@ TEMPLATE_LIST_TEST_CASE(
       auto pending = TestHelper::CreatePending<T, true>();
       bool called  = false;
 
-      auto id =
-        TestHelper::RegisterAwaitFunctionWithLockGuard(*pending, [&called] { called = true; });
+      auto id = TestHelper::RegisterAwaitFunctionWithLockGuard(*pending, [&called] {
+         called = true;
+      });
       REQUIRE(id == 1);
       TestHelper::AwaitSuspendWithLockGuard(*pending, std::noop_coroutine());
       REQUIRE(TestHelper::Awaiters(*pending) == 2);

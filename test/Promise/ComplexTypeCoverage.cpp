@@ -13,7 +13,9 @@ TEMPLATE_LIST_TEST_CASE(
       auto done = Promise<TupleInt>::Resolve(TupleInt{1});
       REQUIRE(done.Resolved());
 
-      auto then_done = done.Then([](TupleInt const& value) { return std::get<0>(value) + 2; });
+      auto then_done = done.Then([](TupleInt const& value) {
+         return std::get<0>(value) + 2;
+      });
       REQUIRE(then_done.Resolved());
       REQUIRE(then_done.Value() == 3);
 
@@ -21,8 +23,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(finally_done.Resolved());
 
       auto [pending, resolve, reject] = promise::Create<TupleInt>();
-      auto pending_then =
-        pending.Then([](TupleInt const& value) { return std::get<0>(value) + 4; });
+      auto pending_then               = pending.Then([](TupleInt const& value) {
+         return std::get<0>(value) + 4;
+      });
 
       pending.WaitAwaited(0);
       REQUIRE((*resolve)(TupleInt{5}));
@@ -32,7 +35,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(pending_then.Value() == 9);
 
       auto [pending_reject, resolve_reject, reject_reject] = promise::Create<TupleInt>();
-      auto recovered = pending_reject.Catch([](TestError const&) { return TupleInt{7}; });
+      auto recovered = pending_reject.Catch([](TestError const&) {
+         return TupleInt{7};
+      });
       pending_reject.WaitAwaited(0);
       REQUIRE((*reject_reject)(std::make_exception_ptr(TestError{"tuple reject"})));
       REQUIRE_FALSE((*resolve_reject)(TupleInt{0}));
@@ -81,8 +86,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(pending_finally.Resolved());
 
       auto [pending2, resolve2, reject2] = promise::Create<VariantSI>();
-      auto pending_catch =
-        pending2.Catch([](TestError const& err) { return VariantSI{std::string{err.what()}}; });
+      auto pending_catch                 = pending2.Catch([](TestError const& err) {
+         return VariantSI{std::string{err.what()}};
+      });
 
       pending2.WaitAwaited(0);
       REQUIRE((*reject2)(std::make_exception_ptr(TestError{"variant pending reject"})));

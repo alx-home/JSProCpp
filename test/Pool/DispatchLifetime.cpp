@@ -15,7 +15,9 @@ TEST_CASE("Dropping an un-awaited dispatch does not wedge the pool", "[Pool][Lif
       }
 
       // A single-worker pool must still be able to run the next task.
-      auto next = pool.Dispatch([] { return 2; });
+      auto next = pool.Dispatch([] {
+         return 2;
+      });
       next.WaitDone();
 
       REQUIRE(next.Resolved());

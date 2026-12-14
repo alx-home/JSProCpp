@@ -31,12 +31,15 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto void_source =
-        Promise<void>::Resolve().Catch([](TestError const&) -> Promise<void> { co_return; });
+      auto void_source = Promise<void>::Resolve().Catch([](TestError const&) -> Promise<void> {
+         co_return;
+      });
       REQUIRE(void_source.Resolved());
 
       auto value_source = Promise<T>::Resolve(test_types::ValueFromInt<T>(66))
-                            .Catch([](TestError const&) -> Promise<void> { co_return; });
+                            .Catch([](TestError const&) -> Promise<void> {
+                               co_return;
+                            });
       REQUIRE(value_source.Resolved());
       REQUIRE(value_source.Value().has_value());
       REQUIRE(value_source.Value().value() == test_types::ValueFromInt<T>(66));
@@ -57,7 +60,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(resolved_value.Resolved());
       REQUIRE(resolved_value.Value() == test_types::ValueFromInt<T>(5));
 
-      auto resolved_void = Promise<void>::Resolve().Finally([]() -> Promise<void> { co_return; });
+      auto resolved_void = Promise<void>::Resolve().Finally([]() -> Promise<void> {
+         co_return;
+      });
       REQUIRE(resolved_void.Resolved());
    });
 }
@@ -159,7 +164,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto [source, resolve, reject] = promise::Create<T>();
-      auto chained = source.Then([](T const& value) { return test_types::BumpValue(value, 1); });
+      auto chained                   = source.Then([](T const& value) {
+         return test_types::BumpValue(value, 1);
+      });
       source.WaitAwaited(0);
       REQUIRE((*reject)(std::make_exception_ptr(TestError{"pending then reject"})));
       REQUIRE_FALSE((*resolve)(test_types::ValueFromInt<T>(10)));
@@ -176,8 +183,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto [source, resolve, reject] = promise::Create<T>();
-      auto recovered =
-        source.Catch([](TestError const&) -> T { throw CatchError("catch sync failure"); });
+      auto recovered                 = source.Catch([](TestError const&) -> T {
+         throw CatchError("catch sync failure");
+      });
       source.WaitAwaited(0);
       REQUIRE((*reject)(std::make_exception_ptr(TestError{"trigger"})));
       REQUIRE_FALSE((*resolve)(test_types::ValueFromInt<T>(12)));

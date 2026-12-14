@@ -52,7 +52,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto promise = Promise<T>::Resolve(test_types::ValueFromInt<T>(91));
-      auto chained = std::move(promise).Finally([] { throw FinallyError{"finally throw branch"}; });
+      auto chained = std::move(promise).Finally([] {
+         throw FinallyError{"finally throw branch"};
+      });
 
       REQUIRE(chained.Rejected());
       RequireException<FinallyError>(chained.Exception());
@@ -82,7 +84,9 @@ TEST_CASE(
 ) {
    RunWithTimeout(2s, [&] {
       auto promise = Promise<void>::Reject<TestError>("finally promise branch");
-      auto chained = std::move(promise).Finally([]() -> Promise<void> { co_return; });
+      auto chained = std::move(promise).Finally([]() -> Promise<void> {
+         co_return;
+      });
 
       REQUIRE(chained.Rejected());
       RequireException<TestError>(chained.Exception());
@@ -143,7 +147,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto source = TestHelper::CreatePending<T, true>();
-      auto chain  = TestHelper::Finally(*source, []() -> Promise<void> { co_return; });
+      auto chain  = TestHelper::Finally(*source, []() -> Promise<void> {
+         co_return;
+      });
 
       source->WaitAwaited(0);
       REQUIRE(TestHelper::Resolve(*source, test_types::ValueFromInt<T>(717)));
@@ -161,7 +167,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto source = TestHelper::CreatePending<T, true>();
-      auto chain  = TestHelper::Finally(*source, []() -> Promise<void> { co_return; });
+      auto chain  = TestHelper::Finally(*source, []() -> Promise<void> {
+         co_return;
+      });
 
       source->WaitAwaited(0);
       REQUIRE(

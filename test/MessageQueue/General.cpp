@@ -121,7 +121,9 @@ TEST_CASE(
 
    utils::queue::Proxy<ObjectStopped> proxy_stopped;
    auto                               rejected_from_dispatch =
-     proxy_stopped(std::function<int(ObjectStopped&)>{[](ObjectStopped&) { return 1; }});
+     proxy_stopped(std::function<int(ObjectStopped&)>{[](ObjectStopped&) {
+        return 1;
+     }});
 
    REQUIRE(rejected_from_dispatch.Rejected());
 }

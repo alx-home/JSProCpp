@@ -24,10 +24,14 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(pending.Resolved());
       REQUIRE(pending.Value() == test_types::ValueFromInt<T>(12));
 
-      auto detached = WPromise{[]() -> Promise<void> { co_return; }};
+      auto detached = WPromise{[]() -> Promise<void> {
+         co_return;
+      }};
       std::move(detached).Detach();
 
-      auto vdetached = WPromise{[]() -> Promise<void> { co_return; }};
+      auto vdetached = WPromise{[]() -> Promise<void> {
+         co_return;
+      }};
       std::move(vdetached).VDetach();
    });
 }
@@ -81,8 +85,9 @@ TEMPLATE_LIST_TEST_CASE(
 
       bool finally_called = false;
       auto finally_source = WPromise<T>::Resolve(test_types::ValueFromInt<T>(12));
-      auto finally_chain =
-        std::move(finally_source).Finally([&finally_called] { finally_called = true; });
+      auto finally_chain  = std::move(finally_source).Finally([&finally_called] {
+         finally_called = true;
+      });
       REQUIRE(finally_chain.Resolved());
       REQUIRE(finally_chain.Value() == test_types::ValueFromInt<T>(12));
       REQUIRE(finally_called);
@@ -107,18 +112,23 @@ TEST_CASE("WPromise void adapters and rvalue chaining", "[Promise][WPromise]") {
       REQUIRE_FALSE(erased.await_suspend(std::noop_coroutine()));
       REQUIRE_NOTHROW(erased.await_resume());
 
-      auto then_chain = WPromise<void>::Resolve().Then([] { return 5; });
+      auto then_chain = WPromise<void>::Resolve().Then([] {
+         return 5;
+      });
       REQUIRE(then_chain.Resolved());
       REQUIRE(then_chain.Value() == 5);
 
       auto catch_chain =
-        WPromise<void>::Reject<TestError>("void reject").Catch([](TestError const&) { return 11; });
+        WPromise<void>::Reject<TestError>("void reject").Catch([](TestError const&) {
+           return 11;
+        });
       REQUIRE(catch_chain.Resolved());
       REQUIRE(catch_chain.Value() == 11);
 
       bool finally_called = false;
-      auto finally_chain =
-        WPromise<void>::Resolve().Finally([&finally_called] { finally_called = true; });
+      auto finally_chain  = WPromise<void>::Resolve().Finally([&finally_called] {
+         finally_called = true;
+      });
       REQUIRE(finally_chain.Resolved());
       REQUIRE(finally_called);
    });
@@ -135,7 +145,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(source.Awaiters() == 0);
       REQUIRE(source.UseCount() == 0);
 
-      auto chained = source.Then([](T const& value) { return test_types::BumpValue<T>(value, 1); });
+      auto chained = source.Then([](T const& value) {
+         return test_types::BumpValue<T>(value, 1);
+      });
       source.WaitAwaited(0);
       REQUIRE(source.Awaiters() == 1);
       REQUIRE(source.UseCount() >= 1);
@@ -158,8 +170,12 @@ SCENARIO(
 ) {
    GIVEN("a non-resolver coroutine promise") {
       RunWithTimeout(2s, [&] {
-         auto non_resolver =
-           MakePromise([](int value) -> Promise<int> { co_return value + 20; }, 2);
+         auto non_resolver = MakePromise(
+           [](int value) -> Promise<int> {
+              co_return value + 20;
+           },
+           2
+         );
 
          REQUIRE(non_resolver.Done());
          REQUIRE(non_resolver.Resolved());
@@ -167,16 +183,22 @@ SCENARIO(
          REQUIRE(non_resolver.Value() == 22);
          REQUIRE(non_resolver.Exception() == nullptr);
 
-         auto then_chain = non_resolver.Then([](int value) { return value + 1; });
+         auto then_chain = non_resolver.Then([](int value) {
+            return value + 1;
+         });
          REQUIRE(then_chain.Resolved());
          REQUIRE(then_chain.Value() == 23);
 
-         auto catch_passthrough = non_resolver.Catch([](std::exception_ptr const&) { return 111; });
+         auto catch_passthrough = non_resolver.Catch([](std::exception_ptr const&) {
+            return 111;
+         });
          REQUIRE(catch_passthrough.Resolved());
          REQUIRE(catch_passthrough.Value() == 22);
 
          bool final_called = false;
-         auto final_chain  = non_resolver.Finally([&final_called] { final_called = true; });
+         auto final_chain  = non_resolver.Finally([&final_called] {
+            final_called = true;
+         });
          REQUIRE(final_chain.Resolved());
          REQUIRE(final_chain.Value() == 22);
          REQUIRE(final_called);
@@ -200,7 +222,9 @@ SCENARIO(
          REQUIRE(with_resolver.Value() == 33);
          REQUIRE(with_resolver.Exception() == nullptr);
 
-         auto then_chain = std::move(with_resolver).Then([](int value) { return value + 1; });
+         auto then_chain = std::move(with_resolver).Then([](int value) {
+            return value + 1;
+         });
          REQUIRE(then_chain.Resolved());
          REQUIRE(then_chain.Value() == 34);
       });

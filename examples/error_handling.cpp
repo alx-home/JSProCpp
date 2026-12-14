@@ -15,9 +15,16 @@ main() {
       co_return 0;
    }};
 
-   auto recovered = failing.Catch([](std::exception_ptr) { return -1; })
-                      .Then([](int value) { return value == -1 ? 42 : value; })
-                      .Finally([&cleaned]() { cleaned = true; });
+   auto recovered = failing
+                      .Catch([](std::exception_ptr) {
+                         return -1;
+                      })
+                      .Then([](int value) {
+                         return value == -1 ? 42 : value;
+                      })
+                      .Finally([&cleaned]() {
+                         cleaned = true;
+                      });
 
    recovered.WaitDone();
 

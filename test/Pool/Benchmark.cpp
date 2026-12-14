@@ -33,7 +33,9 @@ TEST_CASE("Pool benchmark: JSProCpp vs std::promise", "[Pool][benchmark]") {
                tasks.reserve(batch_size);
 
                for (int j = 0; j < batch_size; ++j) {
-                  tasks.emplace_back(pool.Dispatch([] { return 1; }));
+                  tasks.emplace_back(pool.Dispatch([] {
+                     return 1;
+                  }));
                }
 
                auto values = co_await promise::All(std::move(tasks));
@@ -97,7 +99,9 @@ TEST_CASE("Pool benchmark: JSProCpp vs std::promise", "[Pool][benchmark]") {
          }
 
          std::unique_lock<std::mutex> lock{shared->mutex};
-         shared->cv.wait(lock, [shared] { return shared->pending == 0; });
+         shared->cv.wait(lock, [shared] {
+            return shared->pending == 0;
+         });
 
          for (auto const value : shared->values) {
             sum += value;

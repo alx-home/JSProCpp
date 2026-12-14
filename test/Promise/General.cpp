@@ -10,12 +10,16 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto p = Promise<T>::template Reject<TestError>("initial failure")
-                 .Then([](T const& value) { return test_types::BumpValue<T>(value, 1); })
+                 .Then([](T const& value) {
+                    return test_types::BumpValue<T>(value, 1);
+                 })
                  .Catch([](TestError const& exception) {
                     REQUIRE(std::string{exception.what()} == "initial failure");
                     return test_types::ValueFromInt<T>(5);
                  })
-                 .Then([](T const&) -> T { throw FinalThenError("final then failed"); });
+                 .Then([](T const&) -> T {
+                    throw FinalThenError("final then failed");
+                 });
 
       REQUIRE(p.Rejected());
       RequireException<FinalThenError>(p.Exception());
@@ -29,20 +33,39 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto p =
-        WPromise{[]() -> Promise<T> { co_return test_types::ValueFromInt<T>(0); }}
-          .Then([](T const& value) -> Promise<T> { co_return test_types::BumpValue<T>(value, 3); })
-          .Catch([](std::exception_ptr) -> Promise<void> { co_return; })
-          .Then([](std::optional<T> const&) -> Promise<T> {
-             co_return test_types::ValueFromInt<T>(0);
-          })
-          .Catch([](std::exception_ptr) -> Promise<T> { co_return test_types::ValueFromInt<T>(0); })
-          .Then([](T const&) -> Promise<void> { co_return; })
-          .Catch([](std::exception_ptr) -> Promise<T> { co_return test_types::ValueFromInt<T>(0); })
-          .Then([](std::optional<T> const&) -> Promise<void> { co_return; })
-          .Catch([](std::exception_ptr) -> Promise<void> { co_return; })
-          .Then([]() -> Promise<void> { co_return; })
-          .Then([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(800); });
+      auto p = WPromise{[]() -> Promise<T> {
+                  co_return test_types::ValueFromInt<T>(0);
+               }}
+                 .Then([](T const& value) -> Promise<T> {
+                    co_return test_types::BumpValue<T>(value, 3);
+                 })
+                 .Catch([](std::exception_ptr) -> Promise<void> {
+                    co_return;
+                 })
+                 .Then([](std::optional<T> const&) -> Promise<T> {
+                    co_return test_types::ValueFromInt<T>(0);
+                 })
+                 .Catch([](std::exception_ptr) -> Promise<T> {
+                    co_return test_types::ValueFromInt<T>(0);
+                 })
+                 .Then([](T const&) -> Promise<void> {
+                    co_return;
+                 })
+                 .Catch([](std::exception_ptr) -> Promise<T> {
+                    co_return test_types::ValueFromInt<T>(0);
+                 })
+                 .Then([](std::optional<T> const&) -> Promise<void> {
+                    co_return;
+                 })
+                 .Catch([](std::exception_ptr) -> Promise<void> {
+                    co_return;
+                 })
+                 .Then([]() -> Promise<void> {
+                    co_return;
+                 })
+                 .Then([]() -> Promise<T> {
+                    co_return test_types::ValueFromInt<T>(800);
+                 });
 
       REQUIRE(p.Resolved());
       REQUIRE(p.Value() == test_types::ValueFromInt<T>(800));
@@ -56,17 +79,29 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto p = WPromise{[]() -> Promise<T> { co_return test_types::ValueFromInt<T>(0); }}
-                 .Then([](T const& value) { return test_types::BumpValue<T>(value, 3); })
+      auto p = WPromise{[]() -> Promise<T> {
+                  co_return test_types::ValueFromInt<T>(0);
+               }}
+                 .Then([](T const& value) {
+                    return test_types::BumpValue<T>(value, 3);
+                 })
                  .Catch([](std::exception_ptr) {})
-                 .Then([](std::optional<T> const&) { return test_types::ValueFromInt<T>(0); })
-                 .Catch([](std::exception_ptr) { return test_types::ValueFromInt<T>(0); })
+                 .Then([](std::optional<T> const&) {
+                    return test_types::ValueFromInt<T>(0);
+                 })
+                 .Catch([](std::exception_ptr) {
+                    return test_types::ValueFromInt<T>(0);
+                 })
                  .Then([](T const&) {})
-                 .Catch([](std::exception_ptr) { return test_types::ValueFromInt<T>(0); })
+                 .Catch([](std::exception_ptr) {
+                    return test_types::ValueFromInt<T>(0);
+                 })
                  .Then([](std::optional<T> const&) {})
                  .Catch([](std::exception_ptr) {})
                  .Then([]() {})
-                 .Then([]() { return test_types::ValueFromInt<T>(800); });
+                 .Then([]() {
+                    return test_types::ValueFromInt<T>(800);
+                 });
 
       REQUIRE(p.Resolved());
       REQUIRE(p.Value() == test_types::ValueFromInt<T>(800));
@@ -80,18 +115,28 @@ TEST_CASE("Complex Then Catch Finally chain matches old promise_test flow", "[Pr
                     throw TestError("test");
                     co_return value + 3;
                  })
-                 .Then([](double value) -> Promise<double> { co_return value; })
-                 .Catch([](std::exception_ptr) -> Promise<int> { co_return 300; })
+                 .Then([](double value) -> Promise<double> {
+                    co_return value;
+                 })
+                 .Catch([](std::exception_ptr) -> Promise<int> {
+                    co_return 300;
+                 })
                  .Finally([]() {})
                  .Then([](Matrix::VariantIntDouble const&) -> Promise<double> {
                     throw CatchError("test3");
                     co_return 0.0;
                  })
                  .Finally([]() {})
-                 .Catch([](std::exception_ptr) -> Promise<double> { co_return 300; })
+                 .Catch([](std::exception_ptr) -> Promise<double> {
+                    co_return 300;
+                 })
                  .Finally([]() {})
-                 .Finally([]() { throw FinallyError("test55"); })
-                 .Catch([](FinallyError const&) -> Promise<double> { co_return 300; })
+                 .Finally([]() {
+                    throw FinallyError("test55");
+                 })
+                 .Catch([](FinallyError const&) -> Promise<double> {
+                    co_return 300;
+                 })
                  .Then([](Resolve<int> const& resolve, double value) -> Promise<int, true> {
                     REQUIRE(resolve(static_cast<int>(value) + 3));
                     co_return;
@@ -183,9 +228,12 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto sync = MakePromise([] { return test_types::ValueFromInt<T>(12); });
-      auto coroutine =
-        MakePromise([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(30); });
+      auto sync      = MakePromise([] {
+         return test_types::ValueFromInt<T>(12);
+      });
+      auto coroutine = MakePromise([]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(30);
+      });
 
       REQUIRE(sync.Resolved());
       REQUIRE(sync.Value() == test_types::ValueFromInt<T>(12));
@@ -202,7 +250,10 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto p = MakePromise(
-        [](T value) -> Promise<T> { co_return value; }, test_types::ValueFromInt<T>(15)
+        [](T value) -> Promise<T> {
+           co_return value;
+        },
+        test_types::ValueFromInt<T>(15)
       );
       auto v = MakePromise(CoroutineVoid);
 
@@ -230,25 +281,26 @@ TEST_CASE("Race rejection flows through Catch into optional variant", "[Promise]
    RunWithTimeout(2s, [&] {
       auto [delay, resolve, reject] = promise::Create<void>();
 
-      auto raced =
-        promise::Race(
-          WPromise{[]() -> Promise<double> {
-             throw TestError("race failure");
-             co_return 0.0;
-          }},
-          WPromise{[&delay]() -> Promise<double> {
-             co_await delay;
-             co_return 2.0;
-          }},
-          WPromise{[&delay]() -> Promise<int> {
-             co_await delay;
-             co_return 3;
-          }}
-        )
-          .Catch([](TestError const& exception) {
-             REQUIRE(std::string{exception.what()} == "race failure");
-          })
-          .Then([](Matrix::OptionalVariantDoubleInt const& value) { return !value.has_value(); });
+      auto raced = promise::Race(
+                     WPromise{[]() -> Promise<double> {
+                        throw TestError("race failure");
+                        co_return 0.0;
+                     }},
+                     WPromise{[&delay]() -> Promise<double> {
+                        co_await delay;
+                        co_return 2.0;
+                     }},
+                     WPromise{[&delay]() -> Promise<int> {
+                        co_await delay;
+                        co_return 3;
+                     }}
+      )
+                     .Catch([](TestError const& exception) {
+                        REQUIRE(std::string{exception.what()} == "race failure");
+                     })
+                     .Then([](Matrix::OptionalVariantDoubleInt const& value) {
+                        return !value.has_value();
+                     });
 
       REQUIRE(raced.Resolved());
       REQUIRE(raced.Value());
@@ -266,7 +318,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       std::function<Promise<T, true>(Resolve<T> const&, Reject const&)> resolver_factory =
-        [](Resolve<T> const&, Reject const&) -> Promise<T, true> { co_return; };
+        [](Resolve<T> const&, Reject const&) -> Promise<T, true> {
+         co_return;
+      };
 
       auto [promise_ok, resolve_ok, reject_ok] =
         promise::details::Promise<T, true>::template Create<true>(resolver_factory);
@@ -297,7 +351,9 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto pointer = WPromise{[]() -> Promise<void> { co_return; }}.ToPointer();
+      auto pointer = WPromise{[]() -> Promise<void> {
+                        co_return;
+                     }}.ToPointer();
 
       auto waiter = WPromise{[pointer]() -> Promise<T> {
          co_await pointer->VAwait();
@@ -323,7 +379,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(source.Awaiters() == 0);
       REQUIRE(source.UseCount() == 0);
 
-      auto chained = source.Then([](T const& value) { return test_types::BumpValue<T>(value, 1); });
+      auto chained = source.Then([](T const& value) {
+         return test_types::BumpValue<T>(value, 1);
+      });
 
       source.WaitAwaited(0);
       REQUIRE(source.Awaiters() == 1);

@@ -117,7 +117,9 @@ StatePromise::WaitWithReject() const {
  */
 [[nodiscard]] WPromise<void>
 StatePromise::WaitDoneWithReject() const {
-   return done_promise_.Then([] { throw End(); });
+   return done_promise_.Then([] {
+      throw End();
+   });
 }
 
 /** @brief Marks the state as ready.

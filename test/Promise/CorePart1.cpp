@@ -11,8 +11,9 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto done_void_to_value =
-        Promise<void>::Resolve().Then([] { return test_types::ValueFromInt<T>(7); });
+      auto done_void_to_value = Promise<void>::Resolve().Then([] {
+         return test_types::ValueFromInt<T>(7);
+      });
       REQUIRE(done_void_to_value.Resolved());
       REQUIRE(done_void_to_value.Value() == test_types::ValueFromInt<T>(7));
 
@@ -23,8 +24,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(done_value_to_void.Resolved());
 
       auto [pending_void, resolve_void, reject_void] = promise::Create<void>();
-      auto pending_void_to_value =
-        pending_void.Then([] { return test_types::ValueFromInt<T>(11); });
+      auto pending_void_to_value                     = pending_void.Then([] {
+         return test_types::ValueFromInt<T>(11);
+      });
       pending_void.WaitAwaited(0);
       REQUIRE((*resolve_void)());
       REQUIRE_FALSE((*reject_void)(std::make_exception_ptr(TestError{"ignored"})));
@@ -74,8 +76,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(done_rejected_to_value.Value() == test_types::ValueFromInt<T>(9));
 
       auto [pending_value, resolve_value, reject_value] = promise::Create<T>();
-      auto passthrough =
-        pending_value.Catch([](TestError const&) { return test_types::ValueFromInt<T>(0); });
+      auto passthrough                                  = pending_value.Catch([](TestError const&) {
+         return test_types::ValueFromInt<T>(0);
+      });
       pending_value.WaitAwaited(0);
       REQUIRE((*resolve_value)(test_types::ValueFromInt<T>(21)));
       REQUIRE_FALSE((*reject_value)(std::make_exception_ptr(TestError{"ignored"})));
@@ -119,7 +122,9 @@ TEMPLATE_LIST_TEST_CASE(
 
       auto [pending_value, resolve_value, reject_value] = promise::Create<T>();
       bool pending_cleanup_called                       = false;
-      auto pending_chain = pending_value.Finally([&] { pending_cleanup_called = true; });
+      auto pending_chain                                = pending_value.Finally([&] {
+         pending_cleanup_called = true;
+      });
       pending_value.WaitAwaited(0);
       REQUIRE((*resolve_value)(test_types::ValueFromInt<T>(8)));
       REQUIRE_FALSE((*reject_value)(std::make_exception_ptr(TestError{"ignored"})));
@@ -129,7 +134,9 @@ TEMPLATE_LIST_TEST_CASE(
 
       auto [pending_reject, resolve_reject, reject_reject] = promise::Create<T>();
       bool reject_cleanup_called                           = false;
-      auto reject_chain = std::move(pending_reject).Finally([&] { reject_cleanup_called = true; });
+      auto reject_chain                                    = std::move(pending_reject).Finally([&] {
+         reject_cleanup_called = true;
+      });
       REQUIRE((*reject_reject)(std::make_exception_ptr(TestError{"finally reject"})));
       REQUIRE_FALSE((*resolve_reject)(test_types::ValueFromInt<T>(1)));
       REQUIRE(reject_chain.Rejected());
@@ -145,7 +152,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto [pending_value, resolve_value, reject_value] = promise::Create<T>();
-      auto async_finally_value = pending_value.Finally([]() -> Promise<void> { co_return; });
+      auto async_finally_value = pending_value.Finally([]() -> Promise<void> {
+         co_return;
+      });
       pending_value.WaitAwaited(0);
       REQUIRE((*resolve_value)(test_types::ValueFromInt<T>(14)));
       REQUIRE_FALSE((*reject_value)(std::make_exception_ptr(TestError{"ignored"})));
@@ -153,7 +162,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(async_finally_value.Value() == test_types::ValueFromInt<T>(14));
 
       auto [pending_reject, resolve_reject, reject_reject] = promise::Create<T>();
-      auto async_finally_reject = pending_reject.Finally([]() -> Promise<void> { co_return; });
+      auto async_finally_reject = pending_reject.Finally([]() -> Promise<void> {
+         co_return;
+      });
       pending_reject.WaitAwaited(0);
       REQUIRE((*reject_reject)(std::make_exception_ptr(TestError{"async finally reject"})));
       REQUIRE_FALSE((*resolve_reject)(test_types::ValueFromInt<T>(2)));

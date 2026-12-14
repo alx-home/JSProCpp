@@ -49,7 +49,9 @@ TEMPLATE_LIST_TEST_CASE(
       auto promise = TestHelper::CreatePending<T, true>();
 
       bool called = false;
-      auto id     = TestHelper::RegisterAwaitFunction(*promise, [&called] { called = true; });
+      auto id     = TestHelper::RegisterAwaitFunction(*promise, [&called] {
+         called = true;
+      });
 
       REQUIRE(TestHelper::Awaiters(*promise) == 1);
       REQUIRE(TestHelper::UseCount(*promise) == 1);
@@ -104,16 +106,18 @@ TEMPLATE_LIST_TEST_CASE(
    RunWithTimeout(2s, [&] {
       auto done = TestHelper::Create<T, false>();
 
-      auto then_value =
-        TestHelper::Then(*done, [](T const&) { return test_types::ValueFromInt<T>(4); });
+      auto then_value = TestHelper::Then(*done, [](T const&) {
+         return test_types::ValueFromInt<T>(4);
+      });
       REQUIRE(then_value.Resolved());
       REQUIRE(then_value.Value() == test_types::ValueFromInt<T>(4));
 
       auto then_void = TestHelper::Then(*done, [](T const&) {});
       REQUIRE(then_void.Resolved());
 
-      auto then_throw =
-        TestHelper::Then(*done, [](T const&) -> T { throw TestError{"then throw"}; });
+      auto then_throw = TestHelper::Then(*done, [](T const&) -> T {
+         throw TestError{"then throw"};
+      });
       REQUIRE(then_throw.Rejected());
       RequireException<TestError>(then_throw.Exception());
 
@@ -125,8 +129,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(then_promise.Value() == test_types::ValueFromInt<T>(8));
 
       auto pending = TestHelper::CreatePending<T, true>();
-      auto chained =
-        TestHelper::Then(*pending, [](T const&) { return test_types::ValueFromInt<T>(42); });
+      auto chained = TestHelper::Then(*pending, [](T const&) {
+         return test_types::ValueFromInt<T>(42);
+      });
       REQUIRE(TestHelper::Resolve(*pending, test_types::ValueFromInt<T>(21)));
       chained.WaitDone();
       REQUIRE(chained.Resolved());
@@ -197,7 +202,9 @@ TEMPLATE_LIST_TEST_CASE(
       bool finally_called = false;
       auto done           = TestHelper::Create<T, false>();
 
-      auto final_value = TestHelper::Finally(*done, [&finally_called] { finally_called = true; });
+      auto final_value = TestHelper::Finally(*done, [&finally_called] {
+         finally_called = true;
+      });
       REQUIRE(final_value.Resolved());
       REQUIRE(final_value.Value() == T{});
       REQUIRE(finally_called);
@@ -210,13 +217,16 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(keeps_reject.Rejected());
       RequireException<TestError>(keeps_reject.Exception());
 
-      auto override_reject =
-        TestHelper::Finally(*rejected, [] { throw FinallyError{"finally throw"}; });
+      auto override_reject = TestHelper::Finally(*rejected, [] {
+         throw FinallyError{"finally throw"};
+      });
       override_reject.WaitDone();
       REQUIRE(override_reject.Rejected());
       RequireException<FinallyError>(override_reject.Exception());
 
-      auto promise_final = TestHelper::Finally(*done, []() -> Promise<void> { co_return; });
+      auto promise_final = TestHelper::Finally(*done, []() -> Promise<void> {
+         co_return;
+      });
       promise_final.WaitDone();
       REQUIRE(promise_final.Resolved());
       REQUIRE(promise_final.Value() == T{});

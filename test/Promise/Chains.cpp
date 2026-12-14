@@ -34,24 +34,30 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      WPromise resolved{[]() -> T { return test_types::ValueFromInt<T>(42); }};
+      WPromise resolved{[]() -> T {
+         return test_types::ValueFromInt<T>(42);
+      }};
       WPromise resolved_with_resolver{[](Resolve<T> const& resolve) {
          REQUIRE(resolve(test_types::ValueFromInt<T>(42)));
       }};
 
       auto rejected = WPromise{[](Resolve<T> const&, Reject const& reject) {
                          reject.Apply<TestError>("reject path");
-                      }}.Catch([](TestError const&) { return test_types::ValueFromInt<T>(77); });
+                      }}.Catch([](TestError const&) {
+         return test_types::ValueFromInt<T>(77);
+      });
 
-      auto throwing_resolver =
-        WPromise{[](Resolve<T> const&) {
-           throw TestError("resolver throw");
-        }}.Catch([](TestError const&) { return test_types::ValueFromInt<T>(88); });
+      auto throwing_resolver = WPromise{[](Resolve<T> const&) {
+                                  throw TestError("resolver throw");
+                               }}.Catch([](TestError const&) {
+         return test_types::ValueFromInt<T>(88);
+      });
 
-      auto throwing_plain =
-        WPromise{[]() -> T { throw TestError("plain throw"); }}.Catch([](TestError const&) {
-           return test_types::ValueFromInt<T>(99);
-        });
+      auto throwing_plain = WPromise{[]() -> T {
+                               throw TestError("plain throw");
+                            }}.Catch([](TestError const&) {
+         return test_types::ValueFromInt<T>(99);
+      });
 
       REQUIRE(resolved.Resolved());
       REQUIRE(resolved.Value() == test_types::ValueFromInt<T>(42));
@@ -119,7 +125,9 @@ TEMPLATE_LIST_TEST_CASE(
                     co_await gate;
                     co_return test_types::ValueFromInt<T>(123);
                  })
-                 .Then([](std::optional<T> const& value) { return value.value(); });
+                 .Then([](std::optional<T> const& value) {
+                    return value.value();
+                 });
 
       REQUIRE_FALSE(p.Done());
       REQUIRE((*resolve)());
@@ -178,9 +186,15 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       std::vector<WPromise<T>> promises{};
-      promises.emplace_back([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(3); });
-      promises.emplace_back([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(7); });
-      promises.emplace_back([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(11); });
+      promises.emplace_back([]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(3);
+      });
+      promises.emplace_back([]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(7);
+      });
+      promises.emplace_back([]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(11);
+      });
 
       auto all = promise::All(std::move(promises));
 
@@ -203,8 +217,12 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    RunWithTimeout(2s, [&] {
       std::vector<WPromise<void>> promises{};
-      promises.emplace_back([]() -> Promise<void> { co_return; });
-      promises.emplace_back([]() -> Promise<void> { co_return; });
+      promises.emplace_back([]() -> Promise<void> {
+         co_return;
+      });
+      promises.emplace_back([]() -> Promise<void> {
+         co_return;
+      });
 
       auto all = promise::All(std::move(promises));
 
@@ -220,12 +238,16 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       std::vector<WPromise<T>> promises{};
-      promises.emplace_back([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(2); });
+      promises.emplace_back([]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(2);
+      });
       promises.emplace_back([]() -> Promise<T> {
          throw TestError("container boom");
          co_return test_types::ValueFromInt<T>(0);
       });
-      promises.emplace_back([]() -> Promise<T> { co_return test_types::ValueFromInt<T>(5); });
+      promises.emplace_back([]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(5);
+      });
 
       auto all = promise::All(std::move(promises));
 

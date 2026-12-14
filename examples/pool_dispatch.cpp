@@ -18,7 +18,9 @@ main() {
                 << message << '\n';
    });
 
-   auto task = pool.Dispatch([] { return 21; });
+   auto task = pool.Dispatch([] {
+      return 21;
+   });
    task.WaitDone();
 
    std::cout << "pool value: " << task.Value() << '\n';
@@ -27,11 +29,15 @@ main() {
       // Dropping a dispatch is safe: the destructor stops waiting for an awaiter and still waits
       // for the queued work to finish. It also reports a diagnostic, since this is almost always
       // a dropped handle rather than an intentional fire-and-forget.
-      auto dropped = pool.Dispatch([] { return 0; });
+      auto dropped = pool.Dispatch([] {
+         return 0;
+      });
       (void)dropped;
    }
 
-   auto after_drop = pool.Dispatch([] { return 7; });
+   auto after_drop = pool.Dispatch([] {
+      return 7;
+   });
    after_drop.WaitDone();
 
    std::cout << "after drop: " << after_drop.Value() << '\n';

@@ -103,8 +103,9 @@ TEMPLATE_LIST_TEST_CASE(
       RequireException<CatchError>(done_mismatch.Exception());
 
       auto [pending_mismatch, resolve_mismatch, reject_mismatch] = promise::Create<T>();
-      auto pending_chain =
-        pending_mismatch.Catch([](TestError const&) { return test_types::ValueFromInt<T>(2); });
+      auto pending_chain = pending_mismatch.Catch([](TestError const&) {
+         return test_types::ValueFromInt<T>(2);
+      });
 
       pending_mismatch.WaitAwaited(0);
       REQUIRE((*reject_mismatch)(std::make_exception_ptr(CatchError{"mismatch pending"})));
@@ -139,9 +140,10 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto done_async_mismatch =
-        Promise<T>::template Reject<CatchError>("async mismatch")
-          .Catch([](TestError const&) -> Promise<T> { co_return test_types::ValueFromInt<T>(1); });
+      auto done_async_mismatch = Promise<T>::template Reject<CatchError>("async mismatch")
+                                   .Catch([](TestError const&) -> Promise<T> {
+                                      co_return test_types::ValueFromInt<T>(1);
+                                   });
 
       REQUIRE(done_async_mismatch.Rejected());
       RequireException<CatchError>(done_async_mismatch.Exception());
@@ -155,9 +157,10 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto done_value_passthrough =
-        Promise<T>::Resolve(test_types::ValueFromInt<T>(21))
-          .Catch([](std::exception_ptr) -> Promise<void> { co_return; });
+      auto done_value_passthrough = Promise<T>::Resolve(test_types::ValueFromInt<T>(21))
+                                      .Catch([](std::exception_ptr) -> Promise<void> {
+                                         co_return;
+                                      });
       REQUIRE(done_value_passthrough.Resolved());
       REQUIRE(done_value_passthrough.Value().has_value());
       REQUIRE(done_value_passthrough.Value().value() == test_types::ValueFromInt<T>(21));
@@ -170,8 +173,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE_FALSE(done_void_passthrough.Value().has_value());
 
       auto [pending_value, resolve_value, reject_value] = promise::Create<T>();
-      auto pending_value_passthrough =
-        pending_value.Catch([](std::exception_ptr) -> Promise<void> { co_return; });
+      auto pending_value_passthrough = pending_value.Catch([](std::exception_ptr) -> Promise<void> {
+         co_return;
+      });
       pending_value.WaitAwaited(0);
       REQUIRE((*resolve_value)(test_types::ValueFromInt<T>(33)));
       REQUIRE_FALSE((*reject_value)(std::make_exception_ptr(TestError{"ignored"})));

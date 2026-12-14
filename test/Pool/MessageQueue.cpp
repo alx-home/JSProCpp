@@ -7,7 +7,9 @@ TEST_CASE("Pool and MessageQueue reject dispatch after stop", "[Pool][MessageQue
    promise::MessageQueue queue{"promise-queue-stopped"};
 
    WPromise flow{[&]() -> Promise<void> {
-      auto pool_value = pool.Dispatch([] { return 9; });
+      auto pool_value = pool.Dispatch([] {
+         return 9;
+      });
 
       REQUIRE(co_await pool_value == 9);
       REQUIRE(pool_value.Resolved());
@@ -24,7 +26,9 @@ TEST_CASE("Pool and MessageQueue reject dispatch after stop", "[Pool][MessageQue
    REQUIRE(flow.Resolved());
 
    pool.Stop();
-   auto stopped_pool_call = pool.Dispatch([] { return 3; });
+   auto stopped_pool_call = pool.Dispatch([] {
+      return 3;
+   });
    REQUIRE(stopped_pool_call.Rejected());
 
    queue.Stop();

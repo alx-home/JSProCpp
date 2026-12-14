@@ -5,9 +5,15 @@ SCENARIO("All with void promises covers void tuple_cat branches", "[Promise][Sce
       WHEN("all resolve including void") {
          RunWithTimeout(2s, [&] {
             auto all = promise::All(
-              []() -> Promise<void> { co_return; },
-              []() -> Promise<int> { co_return 7; },
-              []() -> Promise<void> { co_return; }
+              []() -> Promise<void> {
+                 co_return;
+              },
+              []() -> Promise<int> {
+                 co_return 7;
+              },
+              []() -> Promise<void> {
+                 co_return;
+              }
             );
 
             all.WaitDone();
@@ -19,7 +25,12 @@ SCENARIO("All with void promises covers void tuple_cat branches", "[Promise][Sce
       WHEN("void-only All resolves to empty tuple") {
          RunWithTimeout(2s, [&] {
             auto all = promise::All(
-              []() -> Promise<void> { co_return; }, []() -> Promise<void> { co_return; }
+              []() -> Promise<void> {
+                 co_return;
+              },
+              []() -> Promise<void> {
+                 co_return;
+              }
             );
 
             all.WaitDone();
@@ -80,7 +91,9 @@ SCENARIO(
       WHEN("catch callback returns void") {
          RunWithTimeout(2s, [&] {
             bool called = false;
-            auto p = Promise<int>::Resolve(8).Catch([&called](TestError const&) { called = true; });
+            auto p      = Promise<int>::Resolve(8).Catch([&called](TestError const&) {
+               called = true;
+            });
 
             p.WaitDone();
             REQUIRE(p.Resolved());
@@ -201,8 +214,9 @@ SCENARIO("Catch pass-through on pending sources resolved later", "[Promise][Scen
             auto [source, resolve, reject] = promise::Create<void>();
             bool called                    = false;
 
-            auto caught =
-              std::move(source).Catch([&called](std::exception_ptr const&) { called = true; });
+            auto caught = std::move(source).Catch([&called](std::exception_ptr const&) {
+               called = true;
+            });
 
             REQUIRE((*resolve)());
             REQUIRE_FALSE((*reject)(std::make_exception_ptr(TestError{"ignored"})));
@@ -449,7 +463,9 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
       WHEN("Then with value callback resolves") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<int, true>();
-            auto chained = TestHelper::Then(*source, [](int value) { return value + 10; });
+            auto chained = TestHelper::Then(*source, [](int value) {
+               return value + 10;
+            });
 
             REQUIRE(TestHelper::Resolve(*source, 5));
             chained.WaitDone();
@@ -460,9 +476,10 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
 
       WHEN("Then with Promise callback resolves") {
          RunWithTimeout(2s, [&] {
-            auto source = TestHelper::CreatePending<int, true>();
-            auto chained =
-              TestHelper::Then(*source, [](int value) -> Promise<int> { co_return value * 3; });
+            auto source  = TestHelper::CreatePending<int, true>();
+            auto chained = TestHelper::Then(*source, [](int value) -> Promise<int> {
+               co_return value * 3;
+            });
 
             REQUIRE(TestHelper::Resolve(*source, 7));
             chained.WaitDone();
@@ -474,7 +491,9 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
       WHEN("Then with value callback propagates rejection") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<int, true>();
-            auto chained = TestHelper::Then(*source, [](int value) { return value + 1; });
+            auto chained = TestHelper::Then(*source, [](int value) {
+               return value + 1;
+            });
 
             REQUIRE(TestHelper::Reject(*source, std::make_exception_ptr(TestError{"then reject"})));
             chained.WaitDone();
@@ -486,7 +505,9 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
       WHEN("Catch typed callback handles rejection") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::CreatePending<int, true>();
-            auto caught = TestHelper::Catch(*source, [](TestError const&) { return 44; });
+            auto caught = TestHelper::Catch(*source, [](TestError const&) {
+               return 44;
+            });
 
             REQUIRE(TestHelper::Reject(*source, std::make_exception_ptr(TestError{"catch typed"})));
             caught.WaitDone();
@@ -514,8 +535,9 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
       WHEN("Catch typed Promise callback handles matching rejection") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::CreatePending<int, true>();
-            auto caught =
-              TestHelper::Catch(*source, [](TestError const&) -> Promise<int> { co_return 56; });
+            auto caught = TestHelper::Catch(*source, [](TestError const&) -> Promise<int> {
+               co_return 56;
+            });
 
             REQUIRE(
               TestHelper::Reject(*source, std::make_exception_ptr(TestError{"catch typed promise"}))
@@ -529,7 +551,9 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
       WHEN("Catch typed callback with non-matching exception rethrows") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::CreatePending<int, true>();
-            auto caught = TestHelper::Catch(*source, [](CatchError const&) { return 100; });
+            auto caught = TestHelper::Catch(*source, [](CatchError const&) {
+               return 100;
+            });
 
             REQUIRE(
               TestHelper::Reject(*source, std::make_exception_ptr(TestError{"type mismatch"}))
@@ -561,7 +585,9 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
             bool invoked = false;
 
             auto source  = TestHelper::CreatePending<int, true>();
-            auto finally = TestHelper::Finally(*source, [&invoked] { invoked = true; });
+            auto finally = TestHelper::Finally(*source, [&invoked] {
+               invoked = true;
+            });
 
             REQUIRE(TestHelper::Resolve(*source, 13));
             finally.WaitDone();
@@ -574,8 +600,9 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
       WHEN("Finally callback throwing overrides rejection") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::CreatePending<int, true>();
-            auto final =
-              TestHelper::Finally(*source, [] { throw FinallyError{"finally overrides"}; });
+            auto final  = TestHelper::Finally(*source, [] {
+               throw FinallyError{"finally overrides"};
+            });
 
             REQUIRE(
               TestHelper::Reject(*source, std::make_exception_ptr(TestError{"original reject"}))
@@ -593,7 +620,9 @@ SCENARIO("Internal Promise<void,true> continuation branches", "[Promise][Scenari
       WHEN("Then callback returns value") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<void, true>();
-            auto chained = TestHelper::Then(*source, [] { return 9; });
+            auto chained = TestHelper::Then(*source, [] {
+               return 9;
+            });
 
             REQUIRE(TestHelper::Resolve(*source));
             chained.WaitDone();
@@ -605,7 +634,9 @@ SCENARIO("Internal Promise<void,true> continuation branches", "[Promise][Scenari
       WHEN("Then callback returns Promise") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<void, true>();
-            auto chained = TestHelper::Then(*source, []() -> Promise<int> { co_return 12; });
+            auto chained = TestHelper::Then(*source, []() -> Promise<int> {
+               co_return 12;
+            });
 
             REQUIRE(TestHelper::Resolve(*source));
             chained.WaitDone();
@@ -617,7 +648,9 @@ SCENARIO("Internal Promise<void,true> continuation branches", "[Promise][Scenari
       WHEN("Catch on resolved void source keeps success") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::CreatePending<void, true>();
-            auto caught = TestHelper::Catch(*source, [](std::exception_ptr const&) { return 99; });
+            auto caught = TestHelper::Catch(*source, [](std::exception_ptr const&) {
+               return 99;
+            });
 
             REQUIRE(TestHelper::Resolve(*source));
             caught.WaitDone();
@@ -629,7 +662,9 @@ SCENARIO("Internal Promise<void,true> continuation branches", "[Promise][Scenari
       WHEN("Catch typed callback handles void rejection") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::CreatePending<void, true>();
-            auto caught = TestHelper::Catch(*source, [](TestError const&) { return 66; });
+            auto caught = TestHelper::Catch(*source, [](TestError const&) {
+               return 66;
+            });
 
             REQUIRE(TestHelper::Reject(*source, std::make_exception_ptr(TestError{"void catch"})));
             caught.WaitDone();
@@ -641,7 +676,9 @@ SCENARIO("Internal Promise<void,true> continuation branches", "[Promise][Scenari
       WHEN("Finally Promise callback on resolved void source") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::CreatePending<void, true>();
-            auto final  = TestHelper::Finally(*source, []() -> Promise<void> { co_return; });
+            auto final  = TestHelper::Finally(*source, []() -> Promise<void> {
+               co_return;
+            });
 
             REQUIRE(TestHelper::Resolve(*source));
             final.WaitDone();
@@ -652,7 +689,9 @@ SCENARIO("Internal Promise<void,true> continuation branches", "[Promise][Scenari
       WHEN("Finally Promise callback keeps original rejection") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::CreatePending<void, true>();
-            auto final  = TestHelper::Finally(*source, []() -> Promise<void> { co_return; });
+            auto final  = TestHelper::Finally(*source, []() -> Promise<void> {
+               co_return;
+            });
 
             REQUIRE(
               TestHelper::Reject(*source, std::make_exception_ptr(TestError{"void final reject"}))
@@ -668,7 +707,9 @@ SCENARIO("Internal Promise<void,true> continuation branches", "[Promise][Scenari
             bool invoked = false;
 
             auto source = TestHelper::CreatePending<void, true>();
-            auto final  = TestHelper::Finally(*source, [&invoked] { invoked = true; });
+            auto final  = TestHelper::Finally(*source, [&invoked] {
+               invoked = true;
+            });
 
             REQUIRE(TestHelper::Reject(*source, std::make_exception_ptr(TestError{"void reject"})));
             final.WaitDone();
@@ -686,10 +727,13 @@ SCENARIO("Done Promise<T,false> immediate branches", "[Promise][Scenario]") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::Create<int, false>();
 
-            auto then_value = TestHelper::Then(*source, [](int value) { return value + 2; });
-            auto catch_passthrough =
-              TestHelper::Catch(*source, [](std::exception_ptr const&) { return 88; });
-            auto final_value = TestHelper::Finally(*source, [] {});
+            auto then_value        = TestHelper::Then(*source, [](int value) {
+               return value + 2;
+            });
+            auto catch_passthrough = TestHelper::Catch(*source, [](std::exception_ptr const&) {
+               return 88;
+            });
+            auto final_value       = TestHelper::Finally(*source, [] {});
 
             REQUIRE(then_value.Resolved());
             REQUIRE(then_value.Value() == 2);
@@ -706,10 +750,13 @@ SCENARIO("Done Promise<T,false> immediate branches", "[Promise][Scenario]") {
          RunWithTimeout(2s, [&] {
             auto source = TestHelper::Create<void, false>();
 
-            auto then_value = TestHelper::Then(*source, [] { return 3; });
-            auto catch_passthrough =
-              TestHelper::Catch(*source, [](std::exception_ptr const&) { return 77; });
-            auto final_value = TestHelper::Finally(*source, [] {});
+            auto then_value        = TestHelper::Then(*source, [] {
+               return 3;
+            });
+            auto catch_passthrough = TestHelper::Catch(*source, [](std::exception_ptr const&) {
+               return 77;
+            });
+            auto final_value       = TestHelper::Finally(*source, [] {});
 
             REQUIRE(then_value.Resolved());
             REQUIRE(then_value.Value() == 3);
@@ -741,7 +788,10 @@ SCENARIO("MakePromise promise-returning signature dispatch", "[Promise][Scenario
       WHEN("callable takes resolve placeholder only") {
          RunWithTimeout(2s, [&] {
             auto promise = MakePromise(
-              [](Resolve<int> const&, int value) -> Promise<int> { co_return value + 2; }, 10
+              [](Resolve<int> const&, int value) -> Promise<int> {
+                 co_return value + 2;
+              },
+              10
             );
 
             promise.WaitDone();
@@ -752,7 +802,12 @@ SCENARIO("MakePromise promise-returning signature dispatch", "[Promise][Scenario
 
       WHEN("callable takes regular arguments only") {
          RunWithTimeout(2s, [&] {
-            auto promise = MakePromise([](int value) -> Promise<int> { co_return value + 3; }, 10);
+            auto promise = MakePromise(
+              [](int value) -> Promise<int> {
+                 co_return value + 3;
+              },
+              10
+            );
 
             promise.WaitDone();
             REQUIRE(promise.Resolved());
@@ -762,7 +817,9 @@ SCENARIO("MakePromise promise-returning signature dispatch", "[Promise][Scenario
 
       WHEN("callable has no arguments") {
          RunWithTimeout(2s, [&] {
-            auto promise = MakePromise([]() -> Promise<int> { co_return 14; });
+            auto promise = MakePromise([]() -> Promise<int> {
+               co_return 14;
+            });
 
             promise.WaitDone();
             REQUIRE(promise.Resolved());
@@ -805,7 +862,10 @@ SCENARIO("MakePromise value-returning resolver-style overloads", "[Promise][Scen
       WHEN("only resolve is provided") {
          RunWithTimeout(2s, [&] {
             auto promise = MakePromise(
-              [](Resolve<int> const& resolve, int value) { REQUIRE(resolve(value + 5)); }, 10
+              [](Resolve<int> const& resolve, int value) {
+                 REQUIRE(resolve(value + 5));
+              },
+              10
             );
 
             promise.WaitDone();
@@ -817,7 +877,9 @@ SCENARIO("MakePromise value-returning resolver-style overloads", "[Promise][Scen
       WHEN("void callback path auto-resolves") {
          RunWithTimeout(2s, [&] {
             bool called  = false;
-            auto promise = MakePromise([&called] { called = true; });
+            auto promise = MakePromise([&called] {
+               called = true;
+            });
 
             promise.WaitDone();
             REQUIRE(called);
@@ -866,7 +928,10 @@ SCENARIO("details::Promise Create dispatch across callable signatures", "[Promis
    GIVEN("Create<false> with regular arguments only") {
       RunWithTimeout(2s, [&] {
          auto p = DetailsPromise::template Create<false>(
-           [](int base) -> Promise<int> { co_return base + 3; }, 10
+           [](int base) -> Promise<int> {
+              co_return base + 3;
+           },
+           10
          );
 
          p.WaitDone();
@@ -877,7 +942,9 @@ SCENARIO("details::Promise Create dispatch across callable signatures", "[Promis
 
    GIVEN("Create<false> with zero-argument callable") {
       RunWithTimeout(2s, [&] {
-         auto p = DetailsPromise::template Create<false>([]() -> Promise<int> { co_return 14; });
+         auto p = DetailsPromise::template Create<false>([]() -> Promise<int> {
+            co_return 14;
+         });
 
          p.WaitDone();
          REQUIRE(p.Resolved());
@@ -917,7 +984,10 @@ SCENARIO("details::Promise Create dispatch across callable signatures", "[Promis
          REQUIRE_FALSE((*resolve_r)(333));
 
          auto [p_plain, resolve_plain, reject_plain] = DetailsPromise::template Create<true>(
-           [](int base) -> Promise<int> { co_return base + 30; }, 3
+           [](int base) -> Promise<int> {
+              co_return base + 30;
+           },
+           3
          );
 
          p_plain.WaitDone();
@@ -927,7 +997,9 @@ SCENARIO("details::Promise Create dispatch across callable signatures", "[Promis
          REQUIRE_FALSE((*reject_plain)(std::make_exception_ptr(TestError{"ignored"})));
 
          auto [p_zero, resolve_zero, reject_zero] =
-           DetailsPromise::template Create<true>([]() -> Promise<int> { co_return 44; });
+           DetailsPromise::template Create<true>([]() -> Promise<int> {
+              co_return 44;
+           });
 
          p_zero.WaitDone();
          REQUIRE(p_zero.Resolved());
@@ -942,9 +1014,10 @@ SCENARIO("Then on done promise with Promise-returning callback", "[Promise][Scen
    GIVEN("an already-done Promise<int, false>") {
       WHEN("Then callback returns Promise<int>") {
          RunWithTimeout(2s, [&] {
-            auto source = TestHelper::Create<int, false>();
-            auto chained =
-              TestHelper::Then(*source, [](int value) -> Promise<int> { co_return value + 10; });
+            auto source  = TestHelper::Create<int, false>();
+            auto chained = TestHelper::Then(*source, [](int value) -> Promise<int> {
+               co_return value + 10;
+            });
 
             chained.WaitDone();
             REQUIRE(chained.Resolved());
@@ -972,7 +1045,9 @@ SCENARIO("Then on done promise with Promise-returning callback", "[Promise][Scen
       WHEN("Then callback returns Promise<int>") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::Create<void, false>();
-            auto chained = TestHelper::Then(*source, []() -> Promise<int> { co_return 7; });
+            auto chained = TestHelper::Then(*source, []() -> Promise<int> {
+               co_return 7;
+            });
 
             chained.WaitDone();
             REQUIRE(chained.Resolved());
@@ -1004,8 +1079,9 @@ SCENARIO("Catch on done-rejected promise with IS_PROMISE_FUNCTION", "[Promise][S
             auto source = TestHelper::CreatePending<int, true>();
             REQUIRE(TestHelper::Reject(*source, std::make_exception_ptr(TestError{"catch ipr"})));
 
-            auto caught =
-              TestHelper::Catch(*source, [](TestError const&) -> Promise<int> { co_return 42; });
+            auto caught = TestHelper::Catch(*source, [](TestError const&) -> Promise<int> {
+               co_return 42;
+            });
             caught.WaitDone();
             REQUIRE(caught.Resolved());
             REQUIRE(caught.Value() == 42);
@@ -1033,8 +1109,9 @@ SCENARIO("Catch on done-rejected promise with IS_PROMISE_FUNCTION", "[Promise][S
               TestHelper::Reject(*source, std::make_exception_ptr(TestError{"catch ipr3 mismatch"}))
             );
 
-            auto caught =
-              TestHelper::Catch(*source, [](CatchError const&) -> Promise<int> { co_return 99; });
+            auto caught = TestHelper::Catch(*source, [](CatchError const&) -> Promise<int> {
+               co_return 99;
+            });
             caught.WaitDone();
             REQUIRE(caught.Rejected());
             RequireException<TestError>(caught.Exception());
@@ -1215,9 +1292,15 @@ SCENARIO("Helper wrappers cover strict reject and callable adaptation", "[Promis
       WHEN("values and coroutine callables are adapted") {
          RunWithTimeout(2s, [&] {
             auto all = promise::All(
-              [] { return 2; },
-              []() -> Promise<int> { co_return 3; },
-              []() -> Promise<void> { co_return; }
+              [] {
+                 return 2;
+              },
+              []() -> Promise<int> {
+                 co_return 3;
+              },
+              []() -> Promise<void> {
+                 co_return;
+              }
             );
 
             REQUIRE(all.Resolved());
@@ -1231,7 +1314,14 @@ SCENARIO("Helper wrappers cover strict reject and callable adaptation", "[Promis
    GIVEN("promise::Race receives non-WPromise inputs") {
       WHEN("all candidates resolve to the same value type") {
          RunWithTimeout(2s, [&] {
-            auto raced = promise::Race([]() -> Promise<int> { co_return 5; }, [] { return 7; });
+            auto raced = promise::Race(
+              []() -> Promise<int> {
+                 co_return 5;
+              },
+              [] {
+                 return 7;
+              }
+            );
 
             REQUIRE(raced.Resolved());
             REQUIRE(raced.Value() == 5);
@@ -1240,7 +1330,14 @@ SCENARIO("Helper wrappers cover strict reject and callable adaptation", "[Promis
 
       WHEN("mix of void and value returns optional result") {
          RunWithTimeout(2s, [&] {
-            auto raced = promise::Race([]() -> Promise<void> { co_return; }, [] { return 8; });
+            auto raced = promise::Race(
+              []() -> Promise<void> {
+                 co_return;
+              },
+              [] {
+                 return 8;
+              }
+            );
 
             REQUIRE(raced.Resolved());
             REQUIRE_FALSE(raced.Value().has_value());
@@ -1250,7 +1347,9 @@ SCENARIO("Helper wrappers cover strict reject and callable adaptation", "[Promis
       WHEN("mixing pre-built WPromise with callable still adapts non-WPromise") {
          RunWithTimeout(2s, [&] {
             auto ready = Promise<int>::Resolve(9);
-            auto raced = promise::Race(ready, []() -> Promise<int> { co_return 10; });
+            auto raced = promise::Race(ready, []() -> Promise<int> {
+               co_return 10;
+            });
 
             REQUIRE(raced.Resolved());
             REQUIRE(raced.Value() == 9);
@@ -1341,7 +1440,12 @@ SCENARIO(
       WHEN("first void promise wins") {
          RunWithTimeout(2s, [&] {
             auto r = promise::Race(
-              []() -> Promise<void> { co_return; }, []() -> Promise<void> { co_return; }
+              []() -> Promise<void> {
+                 co_return;
+              },
+              []() -> Promise<void> {
+                 co_return;
+              }
             );
 
             r.WaitDone();
@@ -1354,7 +1458,12 @@ SCENARIO(
       WHEN("int promise wins, result is optional<int>") {
          RunWithTimeout(2s, [&] {
             auto r = promise::Race(
-              []() -> Promise<int> { co_return 5; }, []() -> Promise<void> { co_return; }
+              []() -> Promise<int> {
+                 co_return 5;
+              },
+              []() -> Promise<void> {
+                 co_return;
+              }
             );
 
             r.WaitDone();
@@ -1373,7 +1482,9 @@ SCENARIO(
                  co_await gate;
                  co_return 99;
               },
-              []() -> Promise<void> { co_return; }
+              []() -> Promise<void> {
+                 co_return;
+              }
             );
 
             r.WaitDone();
@@ -1389,7 +1500,9 @@ SCENARIO(
       WHEN("source is void and resolves after race starts") {
          RunWithTimeout(2s, [&] {
             auto [pending_source, resolve_source, reject_source] = promise::Create<void>();
-            auto r = promise::Race(std::move(pending_source), []() -> Promise<void> { co_return; });
+            auto r = promise::Race(std::move(pending_source), []() -> Promise<void> {
+               co_return;
+            });
 
             r.WaitDone();
             REQUIRE(r.Resolved());
@@ -1473,7 +1586,9 @@ SCENARIO("Then with void-returning callback covers T2=void branches", "[Promise]
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<void, true>();
             bool called  = false;
-            auto chained = TestHelper::Then(*source, [&called] { called = true; });
+            auto chained = TestHelper::Then(*source, [&called] {
+               called = true;
+            });
 
             REQUIRE(TestHelper::Resolve(*source));
             chained.WaitDone();
@@ -1504,7 +1619,9 @@ SCENARIO("Then with void-returning callback covers T2=void branches", "[Promise]
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::Create<void, false>();
             bool called  = false;
-            auto chained = TestHelper::Then(*source, [&called] { called = true; });
+            auto chained = TestHelper::Then(*source, [&called] {
+               called = true;
+            });
 
             REQUIRE(called);
             REQUIRE(chained.Resolved());
@@ -1521,7 +1638,9 @@ SCENARIO(
       WHEN("Then returns int") {
          RunWithTimeout(2s, [&] {
             auto p = Promise<void>::Resolve();
-            auto r = std::move(p).Then([] { return 42; });
+            auto r = std::move(p).Then([] {
+               return 42;
+            });
 
             REQUIRE(r.Resolved());
             REQUIRE(r.Value() == 42);
@@ -1532,7 +1651,9 @@ SCENARIO(
          RunWithTimeout(2s, [&] {
             bool called = false;
             auto p      = Promise<void>::Resolve();
-            auto r      = std::move(p).Then([&called] { called = true; });
+            auto r      = std::move(p).Then([&called] {
+               called = true;
+            });
 
             REQUIRE(called);
             REQUIRE(r.Resolved());
@@ -1552,7 +1673,9 @@ SCENARIO(
          RunWithTimeout(2s, [&] {
             bool called = false;
             auto p      = Promise<void>::Resolve();
-            auto r      = std::move(p).Finally([&called] { called = true; });
+            auto r      = std::move(p).Finally([&called] {
+               called = true;
+            });
 
             REQUIRE(called);
             REQUIRE(r.Resolved());
@@ -1565,7 +1688,9 @@ SCENARIO(
          RunWithTimeout(2s, [&] {
             bool called = false;
             auto p      = Promise<void>::Reject<TestError>("void rej");
-            auto r      = std::move(p).Then([&called] { called = true; });
+            auto r      = std::move(p).Then([&called] {
+               called = true;
+            });
 
             REQUIRE_FALSE(called);
             REQUIRE(r.Rejected());
@@ -1586,7 +1711,9 @@ SCENARIO(
          RunWithTimeout(2s, [&] {
             bool called = false;
             auto p      = Promise<void>::Reject<TestError>("void finally");
-            auto r      = std::move(p).Finally([&called] { called = true; });
+            auto r      = std::move(p).Finally([&called] {
+               called = true;
+            });
 
             REQUIRE(called);
             REQUIRE(r.Rejected());

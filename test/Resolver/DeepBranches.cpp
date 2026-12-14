@@ -20,11 +20,18 @@ TEST_CASE("Make promise covers resolver signatures", "[Resolver][DeepBranches]")
       REQUIRE(with_resolve_and_arg.Resolved());
       REQUIRE(with_resolve_and_arg.Value() == 21);
 
-      auto promise_arg = MakePromise([](int base) -> Promise<int> { co_return base * 2; }, 12);
+      auto promise_arg = MakePromise(
+        [](int base) -> Promise<int> {
+           co_return base * 2;
+        },
+        12
+      );
       REQUIRE(promise_arg.Resolved());
       REQUIRE(promise_arg.Value() == 24);
 
-      auto promise_no_arg = MakePromise([]() -> Promise<int> { co_return 7; });
+      auto promise_no_arg = MakePromise([]() -> Promise<int> {
+         co_return 7;
+      });
       REQUIRE(promise_no_arg.Resolved());
       REQUIRE(promise_no_arg.Value() == 7);
    });

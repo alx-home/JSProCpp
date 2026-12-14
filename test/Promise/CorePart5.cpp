@@ -20,10 +20,13 @@ TEMPLATE_LIST_TEST_CASE(
            co_return;
         });
 
-      auto resolver_then =
-        resolver_pending.Then([](T value) { return test_types::BumpValue(value, 2); });
+      auto resolver_then        = resolver_pending.Then([](T value) {
+         return test_types::BumpValue(value, 2);
+      });
       auto resolver_finally_ran = false;
-      auto resolver_finally     = resolver_pending.Finally([&] { resolver_finally_ran = true; });
+      auto resolver_finally     = resolver_pending.Finally([&] {
+         resolver_finally_ran = true;
+      });
 
       REQUIRE_FALSE(resolver_then.Done());
       REQUIRE((*resolve_gate_resolve)());
@@ -48,8 +51,9 @@ TEMPLATE_LIST_TEST_CASE(
          return test_types::ValueFromInt<T>(99);
       });
       auto resolver_reject_finally_ran = false;
-      auto resolver_reject_finally =
-        resolver_pending_reject.Finally([&] { resolver_reject_finally_ran = true; });
+      auto resolver_reject_finally     = resolver_pending_reject.Finally([&] {
+         resolver_reject_finally_ran = true;
+      });
 
       REQUIRE_FALSE(resolver_catch.Done());
       REQUIRE((*resolve_gate_reject)());
@@ -104,8 +108,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(value_then_throw.Rejected());
       RequireException<CatchError>(value_then_throw.Exception());
 
-      auto void_then_throw =
-        Promise<void>::Resolve().Then([]() { throw CatchError{"done void then throw"}; });
+      auto void_then_throw = Promise<void>::Resolve().Then([]() {
+         throw CatchError{"done void then throw"};
+      });
       REQUIRE(void_then_throw.Rejected());
       RequireException<CatchError>(void_then_throw.Exception());
    });

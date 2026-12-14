@@ -20,7 +20,12 @@ TEST_CASE("Dispatch after Stop throws QueueStopped", "[Pool]") {
 
 TEST_CASE("Direct construction and throw of QueueStopped", "[Pool]") {
    RunWithTimeout(2s, [&] {
-      REQUIRE_THROWS_AS(([] { throw QueueStopped{"DirectTest"}; }()), QueueStopped);
+      REQUIRE_THROWS_AS(
+        ([] {
+           throw QueueStopped{"DirectTest"};
+        }()),
+        QueueStopped
+      );
    });
 }
 
@@ -64,8 +69,10 @@ TEST_CASE("Pool no-arg Dispatch overloads and stop paths", "[Pool]") {
       REQUIRE(stopped_no_arg.Rejected());
       RequireException<QueueStopped>(stopped_no_arg.Exception());
 
-      std::function<int()> value_fun     = [] { return 7; };
-      auto                 stopped_value = pool.Dispatch(std::move(value_fun));
+      std::function<int()> value_fun = [] {
+         return 7;
+      };
+      auto stopped_value = pool.Dispatch(std::move(value_fun));
       REQUIRE(stopped_value.Rejected());
       RequireException<QueueStopped>(stopped_value.Exception());
    });
@@ -81,9 +88,10 @@ TEST_CASE("Pool callback Dispatch overload and functor dispatch", "[Pool]") {
       // asserting inside the dispatched callback, which runs on a pool worker.
       std::atomic<bool> resolved{false};
 
-      auto success = pool.Dispatch(ReturnCallback{[&resolved](Resolve<int> const& resolve, Reject const&) {
-         resolved = resolve(33);
-      }});
+      auto success =
+        pool.Dispatch(ReturnCallback{[&resolved](Resolve<int> const& resolve, Reject const&) {
+           resolved = resolve(33);
+        }});
       success.WaitDone();
       REQUIRE(resolved.load());
       REQUIRE(success.Resolved());
@@ -96,7 +104,9 @@ TEST_CASE("Pool callback Dispatch overload and functor dispatch", "[Pool]") {
       REQUIRE(throwing.Rejected());
       RequireException<TestError>(throwing.Exception());
 
-      auto from_functor = pool.Dispatch([] { return 21; });
+      auto from_functor = pool.Dispatch([] {
+         return 21;
+      });
       from_functor.WaitDone();
       REQUIRE(from_functor.Resolved());
       REQUIRE(from_functor.Value() == 21);
@@ -121,28 +131,39 @@ TEST_CASE("Pool delay overload wrappers keep behavior", "[Pool]") {
       delayed_void.WaitDone();
       REQUIRE(delayed_void.Resolved());
 
-      std::function<int()> value_fun     = [] { return 42; };
-      auto                 delayed_value = pool.Dispatch(std::move(value_fun), 1ms);
+      std::function<int()> value_fun = [] {
+         return 42;
+      };
+      auto delayed_value = pool.Dispatch(std::move(value_fun), 1ms);
       delayed_value.WaitDone();
       REQUIRE(delayed_value.Resolved());
       REQUIRE(delayed_value.Value() == 42);
 
-      std::function<int()> until_fun = [] { return 24; };
-      auto                 until_value =
+      std::function<int()> until_fun = [] {
+         return 24;
+      };
+      auto until_value =
         pool.Dispatch(std::move(until_fun), std::chrono::steady_clock::now() + 1ms);
       until_value.WaitDone();
       REQUIRE(until_value.Resolved());
       REQUIRE(until_value.Value() == 24);
 
-      auto delayed_lambda = pool.Dispatch([] { return 11; }, 1ms);
+      auto delayed_lambda = pool.Dispatch(
+        [] {
+           return 11;
+        },
+        1ms
+      );
       delayed_lambda.WaitDone();
       REQUIRE(delayed_lambda.Resolved());
       REQUIRE(delayed_lambda.Value() == 11);
 
       pool.Stop();
 
-      std::function<int()> stopped_fun   = [] { return 1; };
-      auto                 stopped_value = pool.Dispatch(std::move(stopped_fun), 1ms);
+      std::function<int()> stopped_fun = [] {
+         return 1;
+      };
+      auto stopped_value = pool.Dispatch(std::move(stopped_fun), 1ms);
       stopped_value.WaitDone();
       REQUIRE(stopped_value.Rejected());
       RequireException<QueueStopped>(stopped_value.Exception());
@@ -153,8 +174,10 @@ TEST_CASE("Pool value Dispatch captures thrown exception", "[Pool]") {
    RunWithTimeout(2s, [&] {
       promise::Pool<2> pool{"value-throw-path"};
 
-      std::function<int()> throwing_fun = []() -> int { throw TestError{"pool value throw"}; };
-      auto                 promise      = pool.Dispatch(std::move(throwing_fun));
+      std::function<int()> throwing_fun = []() -> int {
+         throw TestError{"pool value throw"};
+      };
+      auto promise = pool.Dispatch(std::move(throwing_fun));
 
       promise.WaitDone();
       REQUIRE(promise.Rejected());

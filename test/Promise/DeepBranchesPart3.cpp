@@ -44,7 +44,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto source = TestHelper::CreatePending<void, true>();
-      auto chain  = TestHelper::Then(*source, [] { return test_types::ValueFromInt<T>(11); });
+      auto chain  = TestHelper::Then(*source, [] {
+         return test_types::ValueFromInt<T>(11);
+      });
 
       source->WaitAwaited(0);
       REQUIRE(TestHelper::Resolve(*source));
@@ -62,7 +64,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto source = TestHelper::CreatePending<void, true>();
-      auto chain  = TestHelper::Then(*source, [] { return test_types::ValueFromInt<T>(12); });
+      auto chain  = TestHelper::Then(*source, [] {
+         return test_types::ValueFromInt<T>(12);
+      });
 
       source->WaitAwaited(0);
       REQUIRE(TestHelper::Reject(*source, std::make_exception_ptr(TestError{"then void reject"})));
@@ -188,8 +192,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto source = TestHelper::CreatePending<T, true>();
-      auto chain =
-        TestHelper::Finally(*source, [] { throw FinallyError{"pending finally throw"}; });
+      auto chain  = TestHelper::Finally(*source, [] {
+         throw FinallyError{"pending finally throw"};
+      });
 
       source->WaitAwaited(0);
       REQUIRE(TestHelper::Resolve(*source, test_types::ValueFromInt<T>(88)));
@@ -207,8 +212,9 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto source = TestHelper::CreatePending<T, true>();
-      auto chain =
-        TestHelper::Finally(*source, [] { throw FinallyError{"override final reject"}; });
+      auto chain  = TestHelper::Finally(*source, [] {
+         throw FinallyError{"override final reject"};
+      });
 
       source->WaitAwaited(0);
       REQUIRE(TestHelper::Reject(*source, std::make_exception_ptr(TestError{"initial reject"})));

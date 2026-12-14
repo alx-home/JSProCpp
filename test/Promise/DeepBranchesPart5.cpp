@@ -58,7 +58,9 @@ TEMPLATE_LIST_TEST_CASE(
       {
          auto                  source     = TestHelper::CreatePending<T, true>();
          bool                  called     = false;
-         std::function<void()> finally_fn = [&called] { called = true; };
+         std::function<void()> finally_fn = [&called] {
+            called = true;
+         };
 
          auto chain = TestHelper::Finally(*source, std::move(finally_fn));
          source->WaitAwaited(0);
@@ -147,7 +149,9 @@ TEMPLATE_LIST_TEST_CASE(
       {
          auto                  source     = TestHelper::CreatePending<T, false>();
          bool                  called     = false;
-         std::function<void()> finally_fn = [&called] { called = true; };
+         std::function<void()> finally_fn = [&called] {
+            called = true;
+         };
 
          auto chain = TestHelper::Finally(*source, std::move(finally_fn));
          source->WaitAwaited(0);

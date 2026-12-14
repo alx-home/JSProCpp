@@ -22,7 +22,9 @@ TEMPLATE_LIST_TEST_CASE(
       RequireException<FinallyError>(finally_async_fail.Exception());
 
       auto [pending_void, resolve_void, reject_void] = promise::Create<void>();
-      auto finally_async_ok = pending_void.Finally([]() -> Promise<void> { co_return; });
+      auto finally_async_ok                          = pending_void.Finally([]() -> Promise<void> {
+         co_return;
+      });
       pending_void.WaitAwaited(0);
       REQUIRE((*resolve_void)());
       REQUIRE_FALSE((*reject_void)(std::make_exception_ptr(TestError{"ignored"})));
@@ -87,7 +89,9 @@ TEMPLATE_LIST_TEST_CASE(
       auto            chained_result = chained_result_promise.get_future();
 
       std::thread worker([&] {
-         auto chained = source.Then([](T value) { return test_types::BumpValue(value, 30); });
+         auto chained = source.Then([](T value) {
+            return test_types::BumpValue(value, 30);
+         });
          chained.WaitDone();
          if (chained.Resolved()) {
             chained_result_promise.set_value(chained.Value());
@@ -179,8 +183,9 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(waiter_reject.Resolved());
       REQUIRE(waiter_reject.Value() == test_types::ValueFromInt<T>(77));
 
-      auto source_const =
-        WPromise{[]() -> Promise<T> { co_return test_types::ValueFromInt<T>(44); }};
+      auto       source_const = WPromise{[]() -> Promise<T> {
+         co_return test_types::ValueFromInt<T>(44);
+      }};
       const auto const_source{source_const};
 
       auto waiter_const = WPromise{[&]() -> Promise<T> {
