@@ -442,9 +442,10 @@ Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & {
                     (*resolve)();
                  });
               } else {
-                 return std::move(promise).Then(
-                   [resolve = std::move(resolve)](T2 const& value) constexpr { (*resolve)(value); }
-                 );
+                 return std::move(promise).Then([resolve =
+                                                   std::move(resolve)](T2 const& value) constexpr {
+                    (*resolve)(value);
+                 });
               }
            }()
              .Catch([reject = std::move(reject)](std::exception_ptr exception) {
@@ -529,7 +530,9 @@ Promise<T, WITH_RESOLVER>::Then(std::shared_ptr<Promise>&& self, FUN&& func, ARG
    );
 
    assert(self);
-   ScopeExit _{[&]() { std::move(*this).Detach(std::move(self)); }};
+   ScopeExit _{[&]() {
+      std::move(*this).Detach(std::move(self));
+   }};
    return self->Then(std::forward<FUN>(func), std::forward<ARGS>(args)...);
 }
 
@@ -602,8 +605,11 @@ Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & {
                   using invoke_value_t = return_t<invoke_promise_t>;
 
                   return MakePromise(
-                    [ex, invoke = std::move(invoke)]() mutable
-                      -> details::IPromise<invoke_value_t, false> { co_return co_await invoke(ex); }
+                    [ex,
+                     invoke =
+                       std::move(invoke)]() mutable -> details::IPromise<invoke_value_t, false> {
+                       co_return co_await invoke(ex);
+                    }
                   );
                } else {
                   return invoke(ex);
@@ -658,7 +664,9 @@ Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & {
 
             if constexpr (IS_PROMISE_FUNCTION<FUN>) {
                resolve_wrapper(apply_exception(exception), std::move(resolve))
-                 .Catch([reject](std::exception_ptr exception) { (*reject)(std::move(exception)); })
+                 .Catch([reject](std::exception_ptr exception) {
+                    (*reject)(std::move(exception));
+                 })
                  .Detach();
             } else {
                if constexpr (
@@ -764,7 +772,9 @@ Promise<T, WITH_RESOLVER>::Catch(std::shared_ptr<Promise>&& self, FUN&& func, AR
    );
 
    assert(self);
-   ScopeExit _{[&]() { std::move(*this).Detach(std::move(self)); }};
+   ScopeExit _{[&]() {
+      std::move(*this).Detach(std::move(self));
+   }};
    return self->Catch(std::forward<FUN>(func), std::forward<ARGS>(args)...);
 }
 
@@ -793,7 +803,9 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & {
       if constexpr (IS_PROMISE_FUNCTION<FUN>) {
          if constexpr (std::is_void_v<T>) {
             MakePromise(std::forward<FUN>(func))
-              .Then([resolve = std::move(resolve)]() constexpr { (*resolve)(); })
+              .Then([resolve = std::move(resolve)]() constexpr {
+                 (*resolve)();
+              })
               .Catch([reject =
                         std::forward<decltype(reject)>(reject)](std::exception_ptr exception) {
                  (*reject)(std::move(exception));
@@ -834,7 +846,9 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & {
            .Then([reject, exception = std::move(exception)]() constexpr {
               (*reject)(std::move(exception));
            })
-           .Catch([reject](std::exception_ptr exception) { (*reject)(std::move(exception)); })
+           .Catch([reject](std::exception_ptr exception) {
+              (*reject)(std::move(exception));
+           })
            .Detach();
       } else {
          try {
@@ -937,7 +951,9 @@ Promise<T, WITH_RESOLVER>::Finally(std::shared_ptr<Promise>&& self, FUN&& func) 
    );
 
    assert(self);
-   ScopeExit _{[&]() { std::move(*this).Detach(std::move(self)); }};
+   ScopeExit _{[&]() {
+      std::move(*this).Detach(std::move(self));
+   }};
    return self->Finally(std::forward<FUN>(func));
 }
 
@@ -1034,7 +1050,9 @@ Promise<T, WITH_RESOLVER>::Race(
   std::shared_ptr<promise::Reject> const&      reject
 ) && {
    assert(self);
-   ScopeExit _{[&]() { std::move(*this).Detach(std::move(self)); }};
+   ScopeExit _{[&]() {
+      std::move(*this).Detach(std::move(self));
+   }};
    return self->Race(std::move(race_promise), resolve, reject);
 }
 

@@ -97,7 +97,9 @@ CVPromise::Wait(promise::LockGuard& lock) const {
    if (lock.OwnsLock()) {
       lock.Unlock();
    }
-   return std::move(promise).Then([&lock] -> Promise<void> { co_await lock.Lock(); });
+   return std::move(promise).Then([&lock] -> Promise<void> {
+      co_await lock.Lock();
+   });
 }
 
 /** @brief Dereferences to the underlying promise.

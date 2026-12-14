@@ -5,9 +5,13 @@
 
 int
 main() {
-   WPromise demo{[]() -> Promise<int> { co_return 21; }};
+   WPromise demo{[]() -> Promise<int> {
+      co_return 21;
+   }};
 
-   auto doubled = demo.Then([](int value) { return value * 2; });
+   auto doubled = demo.Then([](int value) {
+      return value * 2;
+   });
 
    doubled.WaitDone();
 
