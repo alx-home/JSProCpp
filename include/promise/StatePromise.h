@@ -26,6 +26,7 @@ SOFTWARE.
 
 #include "core.h"
 
+#include <mutex>
 #include <stdexcept>
 
 /**
@@ -154,6 +155,15 @@ private:
        std::shared_ptr<promise::Resolve<void>>,
        std::shared_ptr<promise::Reject>>&& done_promise
    );
+
+   /**
+    * @brief Guards the promise/resolver members against concurrent transitions and waits.
+    *
+    * Transitions copy the handles they need under this lock and invoke the resolvers after
+    * releasing it, because resuming a waiter can re-enter the StatePromise (for example calling
+    * Reset() from a continuation) and would deadlock if the lock were still held.
+    */
+   mutable std::mutex mutex_;
 
    WPromise<void>                          ready_promise_;
    std::shared_ptr<promise::Resolve<void>> ready_resolve_;

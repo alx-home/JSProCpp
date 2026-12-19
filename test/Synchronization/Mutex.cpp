@@ -795,3 +795,137 @@ TEST_CASE(
       REQUIRE(resumed.load());
    });
 }
+
+TEST_CASE("Dropping a queued Mutex::Lock cancels the waiter", "[Synchronization][Mutex]") {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+      auto           first = mutex.Lock();
+      REQUIRE(first.Done());
+
+      {
+         auto cancelled = mutex.Lock();
+         REQUIRE_FALSE(cancelled.Done());
+      }
+
+      // Dropping the handle cancels the request instead of blocking or acquiring the lock.
+      REQUIRE(mutex.OwnsLock());
+
+      mutex.UnLock();
+
+      // The only waiter was cancelled, so unlocking frees the mutex instead of handing it over.
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "A waiter queued behind a cancelled Mutex::Lock still acquires the lock",
+  "[Synchronization][Mutex]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+      auto           first = mutex.Lock();
+      REQUIRE(first.Done());
+
+      {
+         auto cancelled = mutex.Lock();
+         REQUIRE_FALSE(cancelled.Done());
+      }
+
+      auto second = mutex.Lock();
+      REQUIRE_FALSE(second.Done());
+
+      mutex.UnLock();
+
+      second.WaitDone();
+      REQUIRE(second.Done());
+      REQUIRE(second.Resolved());
+      REQUIRE(mutex.OwnsLock());
+
+      mutex.UnLock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Destroying a LockGuard with a pending Lock releases the lock once acquired",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      auto guard   = std::make_unique<promise::LockGuard>(mutex);
+      auto pending = guard->Lock();
+      REQUIRE_FALSE(pending.Done());
+      REQUIRE_FALSE(guard->OwnsLock());
+
+      guard.reset();
+      REQUIRE(mutex.OwnsLock());
+
+      owner.Unlock();
+
+      pending.WaitDone();
+      REQUIRE(pending.Done());
+      REQUIRE(pending.Resolved());
+
+      // Nobody is left to unlock on behalf of the destroyed guard, so the lock must not stay held.
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "CVPromise Wait(lock) survives the guard being destroyed before Notify",
+  "[Synchronization][Mutex][CVPromise]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+      CVPromise      cv;
+
+      auto guard          = std::make_unique<promise::LockGuard>(mutex);
+      auto wait_with_lock = cv.Wait(*guard);
+      REQUIRE_FALSE(wait_with_lock.Done());
+
+      guard.reset();
+
+      cv.Notify();
+
+      wait_with_lock.WaitDone();
+      REQUIRE(wait_with_lock.Done());
+      REQUIRE(wait_with_lock.Resolved());
+
+      // The guard is gone, so the reacquired lock must be released again.
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "CVPromise Wait(lock) releases the lock when the guard dies while reacquiring",
+  "[Synchronization][Mutex][CVPromise]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      CVPromise          cv;
+      promise::LockGuard blocker{mutex};
+      auto               blocker_lock = blocker.Lock();
+      REQUIRE(blocker_lock.Done());
+
+      auto guard          = std::make_unique<promise::LockGuard>(mutex);
+      auto wait_with_lock = cv.Wait(*guard);
+      REQUIRE_FALSE(wait_with_lock.Done());
+
+      cv.Notify();
+      // The reacquisition is queued behind `blocker`.
+      REQUIRE_FALSE(wait_with_lock.Done());
+
+      guard.reset();
+
+      blocker.Unlock();
+
+      wait_with_lock.WaitDone();
+      REQUIRE(wait_with_lock.Done());
+      REQUIRE(wait_with_lock.Resolved());
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}

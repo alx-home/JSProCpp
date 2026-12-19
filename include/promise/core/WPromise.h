@@ -257,6 +257,19 @@ public:
    void WaitDone() const;
 
    /**
+    * @brief Register a handler invoked if this handle is dropped while the promise is pending.
+    *
+    * WPromise's destructor normally blocks until a pending promise completes. The handler gives
+    * the promise owner a chance to cancel the underlying operation and complete the promise
+    * (typically by rejecting it), so dropping the handle returns promptly. Dropping a handle
+    * that registered a handler is treated as a supported cancellation and does not emit the
+    * dropped-handle diagnostic.
+    *
+    * @param handler Callback to run on abandonment; may be empty to remove the handler.
+    */
+   void OnAbandon(std::move_only_function<void()> handler);
+
+   /**
     * @brief Chain a continuation to run on resolve.
     *
     * @tparam FUN Type of the continuation function.

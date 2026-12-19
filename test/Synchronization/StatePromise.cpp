@@ -171,3 +171,95 @@ TEST_CASE(
       REQUIRE(state.IsDone());
    });
 }
+
+TEST_CASE(
+  "StatePromise destruction rejects WaitWithReject with End",
+  "[Synchronization][StatePromise]"
+) {
+   RunWithTimeout(2s, [&] {
+      auto state = std::make_unique<StatePromise>();
+
+      auto wait = state->WaitWithReject();
+      REQUIRE_FALSE(wait.Done());
+
+      state.reset();
+
+      REQUIRE(wait.Done());
+      REQUIRE(wait.Rejected());
+      RequireException<StatePromise::End>(wait.Exception());
+   });
+}
+
+TEST_CASE(
+  "StatePromise continuations can re-enter the state on resolution",
+  "[Synchronization][StatePromise]"
+) {
+   RunWithTimeout(2s, [] {
+      StatePromise state;
+      bool         reset = false;
+
+      auto waiter = state.WaitReady().Then([&] {
+         // Safe only if Ready() does not hold the internal lock while resuming waiters.
+         state.Reset();
+         reset = true;
+      });
+
+      state.Ready();
+      waiter.WaitDone();
+
+      REQUIRE(waiter.Done());
+      REQUIRE(waiter.Resolved());
+      REQUIRE(reset);
+      REQUIRE_FALSE(state.IsDone());
+   });
+}
+
+TEST_CASE(
+  "StatePromise tolerates concurrent waiter registration and transitions",
+  "[Synchronization][StatePromise][Concurrent]"
+) {
+   RunWithTimeout(5s, [] {
+      StatePromise      state;
+      std::atomic<bool> writer_done{false};
+      constexpr int     kIterations = 1000;
+      constexpr int     kReaders    = 4;
+
+      std::thread writer([&] {
+         for (int i = 0; i < kIterations; ++i) {
+            state.Ready();
+            state.Done();
+            state.Reset();
+         }
+
+         // Finish on a terminal transition so every outstanding snapshot resolves.
+         state.Ready();
+         state.Done();
+         writer_done.store(true, std::memory_order_release);
+      });
+
+      std::vector<std::thread> readers;
+      readers.reserve(kReaders);
+      for (int r = 0; r < kReaders; ++r) {
+         readers.emplace_back([&] {
+            while (!writer_done.load(std::memory_order_acquire)) {
+               auto ready = state.WaitReady();
+               auto done  = state.WaitDone();
+               (void)state.IsDone();
+               // Resolve each snapshot before dropping it: WPromise treats dropping a still-pending
+               // handle as a diagnostic-worthy bug.
+               ready.WaitDone();
+               done.WaitDone();
+            }
+         });
+      }
+
+      writer.join();
+      for (auto& reader : readers) {
+         reader.join();
+      }
+
+      REQUIRE(state.IsDone());
+      REQUIRE(state.WaitReady().Resolved());
+      REQUIRE(state.WaitDone().Resolved());
+   });
+}

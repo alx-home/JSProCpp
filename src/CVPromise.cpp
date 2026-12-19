@@ -90,15 +90,22 @@ CVPromise::Wait() const {
  */
 WPromise<void>
 CVPromise::Wait(promise::LockGuard& lock) const {
+   auto state = lock.state_;
+   assert(state);
+
    auto promise = [this] {
       std::shared_lock cv_lock{mutex_};
       return promise_;
    }();
-   if (lock.OwnsLock()) {
+   if (state->OwnsLock()) {
       lock.Unlock();
    }
-   return std::move(promise).Then([&lock] -> Promise<void> {
-      co_await lock.Lock();
+
+   // Capture the shared lock state, not the guard itself: the guard may be destroyed while the
+   // wait is still pending. If it is gone when the notification arrives, the state's last
+   // reference releases the lock again instead of leaving it held with no owner.
+   return std::move(promise).Then([state]() -> Promise<void> {
+      co_await state->Lock();
    });
 }
 

@@ -280,14 +280,27 @@ Promise<T, WITH_RESOLVER>::UnAwait(std::size_t id, UniqueLock lock) {
  */
 template <class T, bool WITH_RESOLVER>
 void
+Promise<T, WITH_RESOLVER>::SetAbandonHandler(std::move_only_function<void()> handler) {
+   std::unique_lock lock{this->mutex_};
+   abandon_handler_ = std::move(handler);
+}
+
+template <class T, bool WITH_RESOLVER>
+void
 Promise<T, WITH_RESOLVER>::Abandon() noexcept {
-   // A promise that was already awaited by somebody (use_count_ > 0) may legitimately have other
-   // handles alive, so the diagnostic is only emitted when nobody ever awaited it.
-   bool const never_awaited = (use_count_.load() == 0);
+   std::move_only_function<void()> handler{};
+   bool                            never_awaited = false;
 
    {
       std::scoped_lock lock{this->mutex_};
       this->abandoned_ = true;
+      handler          = std::move(abandon_handler_);
+
+      // A promise that was already awaited by somebody (use_count_ > 0) may legitimately have
+      // other handles alive, so the diagnostic is only emitted when nobody ever awaited it. A
+      // promise with an abandon handler supports cancellation, so dropping its handle is a
+      // supported operation rather than a caller bug either.
+      never_awaited = (use_count_.load() == 0) && !handler;
    }
 
    this->cv_.notify_all();
@@ -298,6 +311,13 @@ Promise<T, WITH_RESOLVER>::Abandon() noexcept {
         "awaited; this usually means the handle was dropped instead of being stored or awaited, "
         "or that Detach() was omitted for an intentional fire-and-forget chain"
       );
+   }
+
+   if (handler) {
+      try {
+         handler();
+      } catch (...) {
+      }
    }
 }
 

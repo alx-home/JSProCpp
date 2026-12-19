@@ -815,6 +815,14 @@ Notes:
 - `OwnsLock()` indicates whether the guard currently owns the lock.
 - `LockGuard` destructor releases the lock automatically if still owned.
 - Multiple waiters are serialized: only one guard owns the lock at a time.
+- `LockGuard` keeps its ownership state in a shared block captured by the coroutines it starts, so
+  destroying the guard while a `Lock()` is still queued is safe: if the lock is acquired later, the
+  last reference releases it again instead of leaving it held by a destroyed guard.
+- Dropping a pending `Mutex::Lock()` or `LockGuard::Lock()` handle cancels the queued request and
+  rejects the dropped promise with `promise::Exception` instead of blocking until acquisition and
+  leaking the lock. The cancelled waiter is skipped and the next waiter in FIFO order is granted
+  ownership. Dropping such a handle is a supported cancellation and does not emit the
+  dropped-promise diagnostic.
 
 ## `CVPromise` for async notification
 
@@ -867,13 +875,16 @@ Notes:
 
 - `Wait()` returns a `WPromise<void>`; `CVPromise` can also be used directly in `co_await` via `operator*()`.
 - `Wait(lock)` releases an owned `LockGuard` before waiting and reacquires it on notify.
+- The wait captures the guard's shared ownership state rather than a reference to the guard itself,
+  so destroying the `LockGuard` while the wait is pending is safe. If the guard is gone when the
+  notification arrives, the reacquired lock is released as soon as the continuation finishes.
 - `Notify()` resolves all current waiters (one-shot signal).
 - Destroying or rejecting a `CVPromise` rejects outstanding waiters with `CVPromise::End`.
 
 ## `StatePromise` for ready/done workflows
 
 `StatePromise` is a coroutine-friendly state-transition primitive for coordinating ready/done workflows.
-It combines two `CVPromise` instances to allow explicit signaling and waiting for "ready" and "done" states.
+It owns two internal promises to allow explicit signaling and waiting for "ready" and "done" states.
 
 ```cpp
 #include <promise/StatePromise.h>
@@ -920,6 +931,12 @@ Methods:
 - `Reset()` returns the state to its initial (not ready, not done) form for reuse.
 
 Destroying a `StatePromise` calls `Done()` so waiting coroutines are unblocked.
+
+Thread safety: waiter registration (`Wait*`, `IsDone`) and transitions (`Ready`, `Done`, `Reset`) are
+synchronized by an internal mutex, so they can be called from different threads without data races.
+Resolvers are invoked after releasing that mutex, which lets a resumed continuation re-enter the
+`StatePromise` (for example calling `Reset()`). The order in which concurrent transitions take
+effect is still up to the caller's synchronization.
 
 ## `promise::Pool` and `promise::MessageQueue`
 

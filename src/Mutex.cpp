@@ -27,8 +27,9 @@ SOFTWARE.
 #include "promise.h"
 
 #include <cassert>
-#include <memory>
 #include <functional>
+#include <memory>
+#include <utility>
 
 namespace promise {
 
@@ -46,21 +47,107 @@ Mutex::operator*() {
  */
 WPromise<void>
 Mutex::Lock() {
-   return [this] -> Promise<void> {
-      auto [promise, resolve, reject] = WPromise<void>::Create();
-      (void)reject;
+   auto [promise, resolve, reject] = WPromise<void>::Create();
 
+   auto waiter      = std::make_shared<Waiter>();
+   waiter->resolve_ = std::move(resolve);
+   waiter->reject_  = std::move(reject);
+
+   bool acquired_now = false;
+   {
       std::unique_lock lock{mutex_};
-      auto             current_promise = promise_;
-      promise_                         = std::move(promise);
-      lock.unlock();
+      if (!owned_) {
+         owned_       = true;
+         acquired_now = true;
+      } else {
+         waiters_.push_back(waiter);
+      }
+   }
 
-      co_await current_promise;
+   if (acquired_now) {
+      (*waiter->resolve_)();
+      return std::move(promise);
+   }
 
-      lock.lock();
-      assert(!resolve_);
-      resolve_ = std::move(resolve);
-   };
+   try {
+      // If the caller drops the returned handle while still queued, cancel the request instead
+      // of waiting for (and then leaking) ownership that nobody can release.
+      promise.OnAbandon([this, waiter]() noexcept {
+         CancelWaiter(waiter);
+      });
+   } catch (...) {
+      {
+         std::unique_lock lock{mutex_};
+         waiter->state_ = Waiter::State::CANCELLED;
+      }
+
+      try {
+         (*waiter->reject_)(Exception{"Mutex lock wait cancelled"});
+      } catch (...) {
+      }
+
+      throw;
+   }
+
+   return std::move(promise);
+}
+
+bool
+Mutex::HandOffLocked(std::shared_ptr<Resolve<void>>& next) noexcept {
+   while (!waiters_.empty()) {
+      auto waiter = std::move(waiters_.front());
+      waiters_.pop_front();
+
+      if (waiter->state_ != Waiter::State::WAITING) {
+         continue;
+      }
+
+      waiter->state_ = Waiter::State::GRANTED;
+      next           = std::move(waiter->resolve_);
+      return true;
+   }
+
+   owned_ = false;
+   return false;
+}
+
+void
+Mutex::CancelWaiter(std::shared_ptr<Waiter> const& waiter) noexcept {
+   std::shared_ptr<Resolve<void>> next{};
+   bool                           complete = false;
+   bool                           handed   = false;
+
+   try {
+      std::unique_lock lock{mutex_};
+      if (waiter->state_ == Waiter::State::WAITING) {
+         waiter->state_ = Waiter::State::CANCELLED;
+         complete       = true;
+      } else if (waiter->state_ == Waiter::State::GRANTED) {
+         waiter->state_ = Waiter::State::RELEASED;
+         handed         = HandOffLocked(next);
+         complete       = true;
+      }
+   } catch (...) {
+      return;
+   }
+
+   if (!complete) {
+      return;
+   }
+
+   try {
+      if (waiter->reject_) {
+         (*waiter->reject_)(Exception{"Mutex lock wait cancelled"});
+      }
+   } catch (...) {
+   }
+
+   if (handed && next) {
+      try {
+         (*next)();
+      } catch (...) {
+      }
+   }
 }
 
 /**
@@ -68,13 +155,21 @@ Mutex::Lock() {
  */
 void
 Mutex::UnLock() {
-   std::unique_lock lock{mutex_};
-   assert(resolve_);
-   auto resolve = std::move(resolve_);
-   resolve_     = nullptr;
+   std::shared_ptr<Resolve<void>> next{};
+   bool                           handed = false;
+   {
+      std::unique_lock lock{mutex_};
+      assert(owned_);
+      if (!owned_) {
+         return;
+      }
 
-   lock.unlock();
-   (*resolve)();
+      handed = HandOffLocked(next);
+   }
+
+   if (handed && next) {
+      (*next)();
+   }
 }
 
 /**
@@ -82,8 +177,8 @@ Mutex::UnLock() {
  */
 bool
 Mutex::OwnsLock() const {
-   std::shared_lock lock{mutex_};
-   return resolve_ != nullptr;
+   std::scoped_lock lock{mutex_};
+   return owned_;
 }
 
 /** @brief Constructs a LockGuard associated with a Mutex without acquiring the lock.
@@ -93,9 +188,51 @@ Mutex::OwnsLock() const {
  * This callback can implement a custom release strategy, for example by dispatching the unlock
  * operation to another thread.
  */
-LockGuard::LockGuard(Mutex& mutex, UnlockCallback unlock)
+LockGuard::State::State(Mutex& mutex, UnlockCallback unlock)
    : mutex_(&mutex)
    , unlock_(std::move(unlock)) {}
+
+LockGuard::State::~State() { Unlock(); }
+
+bool
+LockGuard::State::OwnsLock() const noexcept {
+   return owned_.load(std::memory_order_acquire);
+}
+
+void
+LockGuard::State::Unlock() noexcept {
+   if (!owned_.exchange(false, std::memory_order_acq_rel)) {
+      return;
+   }
+
+   assert(mutex_);
+   try {
+      if (unlock_) {
+         unlock_(*mutex_);
+      } else if (mutex_) {
+         mutex_->UnLock();
+      }
+   } catch (...) {
+   }
+}
+
+WPromise<void>
+LockGuard::State::Lock() {
+   auto self = shared_from_this();
+   assert(self);
+   assert(mutex_);
+   assert(!owned_.load(std::memory_order_acquire));
+
+   return [self]() -> Promise<void> {
+      co_await self->mutex_->Lock();
+
+      [[maybe_unused]] bool was_owned = self->owned_.exchange(true, std::memory_order_acq_rel);
+      assert(!was_owned && "LockGuard already owns the lock");
+   };
+}
+
+LockGuard::LockGuard(Mutex& mutex, UnlockCallback unlock)
+   : state_(std::make_shared<State>(mutex, std::move(unlock))) {}
 
 /** @brief Creates a LockGuard and acquires the mutex.
  *
@@ -124,13 +261,7 @@ LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) {
  * lock. After the move, the source LockGuard will no longer own any lock.
  */
 LockGuard::LockGuard(LockGuard&& right) noexcept
-   : own_lock_(right.own_lock_.load())
-   , mutex_(right.mutex_)
-   , unlock_(std::move(right.unlock_)) {
-   right.own_lock_ = false;
-   right.mutex_    = nullptr;
-   right.unlock_   = nullptr;
-}
+   : state_(std::move(right.state_)) {}
 
 /** @brief Move assignment operator for LockGuard.
  * @param right The LockGuard to move from.
@@ -143,21 +274,11 @@ LockGuard::LockGuard(LockGuard&& right) noexcept
 LockGuard&
 LockGuard::operator=(LockGuard&& right) noexcept {
    if (this != &right) {
-      if (own_lock_) {
-         assert(mutex_);
-         if (unlock_) {
-            unlock_(*mutex_);
-         } else {
-            mutex_->UnLock();
-         }
+      if (state_) {
+         state_->Unlock();
       }
 
-      own_lock_       = right.own_lock_.load();
-      mutex_          = right.mutex_;
-      unlock_         = std::move(right.unlock_);
-      right.own_lock_ = false;
-      right.mutex_    = nullptr;
-      right.unlock_   = nullptr;
+      state_ = std::move(right.state_);
    }
 
    return *this;
@@ -165,14 +286,8 @@ LockGuard::operator=(LockGuard&& right) noexcept {
 
 /** @brief Destroys the LockGuard, releasing the mutex if owned. */
 LockGuard::~LockGuard() {
-   if (own_lock_) {
-      assert(mutex_);
-
-      if (unlock_) {
-         unlock_(*mutex_);
-      } else {
-         mutex_->UnLock();
-      }
+   if (state_) {
+      state_->Unlock();
    }
 }
 
@@ -182,15 +297,13 @@ LockGuard::~LockGuard() {
  */
 void
 LockGuard::Unlock() {
-   assert(own_lock_);
-   assert(mutex_);
-   own_lock_ = false;
-
-   if (unlock_) {
-      unlock_(*mutex_);
-   } else {
-      mutex_->UnLock();
+   assert(state_);
+   assert(state_ && state_->OwnsLock());
+   if (!state_) {
+      return;
    }
+
+   state_->Unlock();
 }
 
 /** @brief Checks if the LockGuard currently owns the lock.
@@ -199,7 +312,7 @@ LockGuard::Unlock() {
  */
 bool
 LockGuard::OwnsLock() const {
-   return own_lock_;
+   return state_ && state_->OwnsLock();
 }
 
 /** @brief Acquires the mutex for the current coroutine.
@@ -208,14 +321,12 @@ LockGuard::OwnsLock() const {
  */
 WPromise<void>
 LockGuard::Lock() {
-   assert(mutex_);
-   assert(!own_lock_);
-   return [this]() -> Promise<void> {
-      co_await mutex_->Lock();
+   assert(state_);
+   if (!state_) {
+      return WPromise<void>::Reject<Exception>("LockGuard has no mutex");
+   }
 
-      [[maybe_unused]] bool was_owned = own_lock_.exchange(true);
-      assert(!was_owned && "LockGuard already owns the lock");
-   };
+   return state_->Lock();
 }
 
 }  // namespace promise

@@ -26,9 +26,13 @@ SOFTWARE.
 
 #include "core.h"
 
-#include <shared_mutex>
-#include <memory>
+#include <atomic>
+#include <deque>
 #include <functional>
+#include <memory>
+#include <mutex>
+
+class CVPromise;
 
 namespace promise {
 
@@ -82,13 +86,47 @@ public:
    bool OwnsLock() const;
 
 private:
-   /** @brief Mutex for synchronizing access to the lock state. */
-   mutable std::shared_mutex mutex_;
+   /** @brief Lifecycle of one queued acquisition request. */
+   struct Waiter {
+      enum class State {
+         WAITING,   /**< Queued and waiting for ownership. */
+         GRANTED,   /**< Ownership was handed over; the resolve handle was taken. */
+         CANCELLED, /**< Handle dropped while still queued. */
+         RELEASED,  /**< Handle dropped after ownership was handed over. */
+      };
 
-   /** @brief The current promise representing the lock state. */
-   WPromise<void> promise_{WPromise<void>::Resolve()};
-   /** @brief Pointer to the resolve function for the current lock. */
-   std::shared_ptr<Resolve<void>> resolve_{};
+      std::shared_ptr<Resolve<void>> resolve_{};
+      std::shared_ptr<Reject>        reject_{};
+      State                          state_{State::WAITING};
+   };
+
+   /**
+    * @brief Hand ownership to the next live waiter, if any.
+    *
+    * @param next Receives the resolve handle of the waiter that was granted ownership.
+    *
+    * @return True when a waiter was granted ownership; false when the mutex became free.
+    *
+    * @note Must be called with `mutex_` held; the caller invokes @p next after unlocking.
+    */
+   [[nodiscard]] bool HandOffLocked(std::shared_ptr<Resolve<void>>& next) noexcept;
+
+   /**
+    * @brief Cancel a queued acquisition whose returned handle was dropped.
+    *
+    * @param waiter Waiter whose promise handle was abandoned.
+    *
+    * @note If ownership was already handed over, it is released again and passed to the next
+    *       waiter: nobody is left to call UnLock().
+    */
+   void CancelWaiter(std::shared_ptr<Waiter> const& waiter) noexcept;
+
+   /** @brief Mutex for synchronizing access to the lock state. */
+   mutable std::mutex mutex_;
+   /** @brief Whether the mutex is currently owned. */
+   bool owned_{false};
+   /** @brief FIFO queue of acquisition requests waiting for ownership. */
+   std::deque<std::shared_ptr<Waiter>> waiters_{};
 };
 
 /**
@@ -173,14 +211,37 @@ public:
    bool OwnsLock() const;
 
 private:
-   /** @brief Indicates whether the LockGuard currently owns the lock. */
-   std::atomic<bool> own_lock_{false};
-   /** @brief Pointer to the associated Mutex. */
-   Mutex* mutex_;
+   /**
+    * @brief Shared ownership state.
+    *
+    * Coroutines started by `Lock()` (and by `CVPromise::Wait(LockGuard&)`) keep this state alive
+    * through a `shared_ptr`, so they never dereference a destroyed `LockGuard`. If the guard is
+    * gone by the time ownership is acquired, the last reference releases the lock again.
+    */
+   struct State : std::enable_shared_from_this<State> {
+      Mutex*            mutex_{nullptr};
+      UnlockCallback    unlock_{};
+      std::atomic<bool> owned_{false};
 
-   /** @brief Callback used to release the mutex, called by Unlock() and the destructor. */
-   UnlockCallback unlock_;
+      State(Mutex& mutex, UnlockCallback unlock);
+      ~State();
 
-   friend class Mutex;
+      State(State const&)            = delete;
+      State& operator=(State const&) = delete;
+
+      /** @brief Acquires the mutex and marks this state as its owner. */
+      [[nodiscard]] WPromise<void> Lock();
+
+      /** @brief Releases the mutex if this state currently owns it. */
+      void Unlock() noexcept;
+
+      /** @brief Whether this state currently owns the mutex. */
+      [[nodiscard]] bool OwnsLock() const noexcept;
+   };
+
+   /** @brief Guard state, null only for a moved-from guard. */
+   std::shared_ptr<State> state_{};
+
+   friend class ::CVPromise;
 };
 }  // namespace promise

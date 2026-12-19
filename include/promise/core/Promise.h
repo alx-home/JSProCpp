@@ -236,6 +236,18 @@ private:
    void Abandon() noexcept;
 
    /**
+    * @brief Install a handler invoked when a handle is dropped while this promise is pending.
+    *
+    * The handler runs inside Abandon() before the destructor waits for completion, giving an
+    * operation (for example a queued mutex acquisition) the chance to cancel itself and complete
+    * the promise, typically by rejecting it. A promise with a handler is considered
+    * cancellation-aware, so dropping its handle does not emit the dropped-handle diagnostic.
+    *
+    * @param handler Callback to invoke on abandonment; an empty handler removes it.
+    */
+   void SetAbandonHandler(std::move_only_function<void()> handler);
+
+   /**
     * @brief Get the number of awaiters currently waiting on this promise.
     *
     * @return Number of awaiters.
@@ -482,8 +494,9 @@ private:
    };
    using Awaiter = std::variant<std::coroutine_handle<>, AwaitFunction>;
 
-   std::unique_ptr<Function> function_{nullptr};
-   std::vector<Awaiter>      awaiters_{};
+   std::unique_ptr<Function>       function_{nullptr};
+   std::vector<Awaiter>            awaiters_{};
+   std::move_only_function<void()> abandon_handler_{};
 
    friend Handle<T, WITH_RESOLVER>;
 

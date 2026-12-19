@@ -404,6 +404,23 @@ WPromise<T>::WaitDone() const {
 }
 
 /**
+ * @brief Register a handler invoked if this handle is dropped while the promise is pending.
+ *
+ * @param handler Callback to run on abandonment; may be empty to remove the handler.
+ */
+template <class T>
+void
+WPromise<T>::OnAbandon(std::move_only_function<void()> handler) {
+   std::visit(
+     [&](auto& details) constexpr {
+        assert(details);
+        details->SetAbandonHandler(std::move(handler));
+     },
+     details_
+   );
+}
+
+/**
  * @brief Chain a continuation to run on resolve.
  *
  * @tparam FUN Type of the continuation function.

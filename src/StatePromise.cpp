@@ -27,6 +27,7 @@ SOFTWARE.
 #include "promise.h"
 
 #include <cassert>
+#include <utility>
 
 /** @brief Constructs a new StatePromise with a fresh promise state. */
 StatePromise::StatePromise()
@@ -75,6 +76,7 @@ StatePromise::~StatePromise() { Done(); }
  */
 WPromise<void>
 StatePromise::WaitReady() const {
+   std::scoped_lock lock{mutex_};
    return ready_promise_;
 }
 
@@ -84,6 +86,7 @@ StatePromise::WaitReady() const {
  */
 WPromise<void>
 StatePromise::WaitDone() const {
+   std::scoped_lock lock{mutex_};
    return done_promise_;
 }
 
@@ -93,7 +96,12 @@ StatePromise::WaitDone() const {
  */
 WPromise<void>
 StatePromise::Wait() const {
-   return promise::Race(WaitDone(), WaitReady());
+   auto [done, ready] = [this] {
+      std::scoped_lock lock{mutex_};
+      return std::make_pair(done_promise_, ready_promise_);
+   }();
+
+   return promise::Race(std::move(done), std::move(ready));
 }
 
 /** @brief Get the promise resolved when either Ready() or Done() is called.
@@ -102,7 +110,19 @@ StatePromise::Wait() const {
  */
 WPromise<void>
 StatePromise::WaitWithReject() const {
-   return promise::Race(WaitDoneWithReject(), WaitReady());
+   auto [done, ready] = [this] {
+      std::scoped_lock lock{mutex_};
+      return std::make_pair(done_promise_, ready_promise_);
+   }();
+
+   // `std::move(done).Then(...)` consumes the snapshot: a pending WPromise copy destroyed at the
+   // end of this function would block in its destructor.
+   return promise::Race(
+     std::move(done).Then([] {
+        throw End();
+     }),
+     std::move(ready)
+   );
 }
 
 /** @brief Waits for the promise to be done with rejection.
@@ -111,7 +131,12 @@ StatePromise::WaitWithReject() const {
  */
 [[nodiscard]] WPromise<void>
 StatePromise::WaitDoneWithReject() const {
-   return done_promise_.Then([] {
+   auto done = [this] {
+      std::scoped_lock lock{mutex_};
+      return done_promise_;
+   }();
+
+   return std::move(done).Then([] {
       throw End();
    });
 }
@@ -122,26 +147,41 @@ StatePromise::WaitDoneWithReject() const {
  */
 void
 StatePromise::Ready() {
-   assert(ready_resolve_);
-   assert(!ready_promise_.Done());
-   assert(!done_promise_.Done());
+   std::shared_ptr<promise::Resolve<void>> resolve{};
+   {
+      std::scoped_lock lock{mutex_};
+      assert(ready_resolve_);
+      assert(!ready_promise_.Done());
+      assert(!done_promise_.Done());
+      resolve = ready_resolve_;
+   }
 
-   (*ready_resolve_)();
+   // Outside the lock: resolving resumes waiters synchronously and they may call back into this
+   // StatePromise (for example Reset()).
+   (*resolve)();
 }
 
 /** @brief Marks the state as done and rejects waiters with end-of-life semantics. */
 void
 StatePromise::Done() {
-   assert(done_resolve_);
+   std::shared_ptr<promise::Resolve<void>> done{};
+   std::shared_ptr<promise::Resolve<void>> ready{};
+   bool                                    ready_was_done = false;
+   {
+      std::scoped_lock lock{mutex_};
+      assert(done_resolve_);
+      ready_was_done = ready_promise_.Done();
+      done           = done_resolve_;
+      ready          = ready_resolve_;
+   }
 
-   auto const ready_was_done = ready_promise_.Done();
    // Resolve done before ready for WaitWithReject() to reject with End() instead of resolving with
    // void.
-   (*done_resolve_)();
+   (*done)();
 
    if (!ready_was_done) {
-      assert(ready_resolve_);
-      (*ready_resolve_)();
+      assert(ready);
+      (*ready)();
    }
 }
 
@@ -151,18 +191,26 @@ StatePromise::Done() {
  */
 bool
 StatePromise::IsDone() const {
+   std::scoped_lock lock{mutex_};
    return done_promise_.Resolved() && ready_promise_.Resolved();
 }
 
 /** @brief Resets both internal promises to their initial pending state. */
 void
 StatePromise::Reset() {
+   std::scoped_lock lock{mutex_};
+
    if (done_promise_.Resolved()) {
       assert(ready_promise_.Resolved());
 
-      std::tie(ready_promise_, ready_resolve_, ready_reject_) = Promise<void>::Create();
-      std::tie(done_promise_, done_resolve_, done_reject_)    = Promise<void>::Create();
+      auto ready = Promise<void>::Create();
+      auto done  = Promise<void>::Create();
+
+      std::tie(ready_promise_, ready_resolve_, ready_reject_) = std::move(ready);
+      std::tie(done_promise_, done_resolve_, done_reject_)    = std::move(done);
    } else if (ready_promise_.Resolved()) {
-      std::tie(ready_promise_, ready_resolve_, ready_reject_) = Promise<void>::Create();
+      auto ready = Promise<void>::Create();
+
+      std::tie(ready_promise_, ready_resolve_, ready_reject_) = std::move(ready);
    }
 }
