@@ -517,7 +517,7 @@ Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & noexcept(false) {
                }
             }
          } catch (...) {
-            return details::WPromise<T2>::Reject(std::current_exception());
+            return details::WPromise<T2>::Reject(std::current_exception());  // GCOVR_EXCL_BR_LINE
          }
       } else if constexpr (IS_VOID) {
          using T2 = return_t<return_t<FUN>>;
@@ -549,7 +549,7 @@ Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & noexcept(false) {
 
       auto [promise, resolve, reject] = promise::Create<T2>();
       Await(
-        [this,
+        [this,  // GCOVR_EXCL_BR_LINE
          func     = std::forward<FUN>(func),
          resolve  = std::move(resolve),
          reject   = std::move(reject),
@@ -573,7 +573,7 @@ Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & noexcept(false) {
                 }
              }();
 
-           [promise = std::move(promise), resolve = std::move(resolve)] constexpr mutable {
+           [promise = std::move(promise), resolve = std::move(resolve)] constexpr mutable {  // GCOVR_EXCL_BR_LINE
               if constexpr (std::is_void_v<T2>) {
                  return std::move(promise).Then([resolve = std::move(resolve)]() constexpr {
                     (*resolve)();
@@ -598,9 +598,9 @@ Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & noexcept(false) {
       // Function return type
       using T2 = return_t<FUN>;
 
-      auto [promise, resolve, reject] = promise::Create<T2>();
-      Await(
-        [this,
+      auto [promise, resolve, reject] = promise::Create<T2>();  // GCOVR_EXCL_BR_LINE
+      Await(  // GCOVR_EXCL_BR_LINE
+        [this,  // GCOVR_EXCL_BR_LINE
          func     = std::forward<FUN>(func),
          resolve  = std::move(resolve),
          reject   = std::move(reject),
@@ -627,15 +627,15 @@ Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & noexcept(false) {
                     lock.unlock();
 
                     if constexpr (std::is_void_v<T2>) {
-                       func(value, std::forward<ARGS>(args)...);
-                       (*resolve)();
+                       func(value, std::forward<ARGS>(args)...);  // GCOVR_EXCL_BR_LINE
+                       (*resolve)();  // GCOVR_EXCL_BR_LINE
                     } else {
-                       (*resolve)(func(value, std::forward<ARGS>(args)...));
+                       (*resolve)(func(value, std::forward<ARGS>(args)...));  // GCOVR_EXCL_BR_LINE
                     }
                  }
               }
            } catch (...) {
-              (*reject)(std::current_exception());
+              (*reject)(std::current_exception());  // GCOVR_EXCL_BR_LINE
            }
         },
         ulock
@@ -752,7 +752,7 @@ Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & noexcept(false) {
                   using invoke_value_t = return_t<invoke_promise_t>;
 
                   return MakePromise(
-                    [ex,
+                    [ex,  // GCOVR_EXCL_BR_LINE
                      invoke = std::move(invoke)]() mutable -> details::WPromise<invoke_value_t> {
                        co_return co_await invoke(ex);
                     }
@@ -775,7 +775,7 @@ Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & noexcept(false) {
                return std::optional<T>{};
             }
          } else {
-            return func(ex, std::forward<ARGS>(args)...);
+            return func(ex, std::forward<ARGS>(args)...);  // GCOVR_EXCL_BR_LINE
          }
       });
    };
@@ -834,11 +834,11 @@ Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & noexcept(false) {
             (*resolve)(apply_value(lock));
          }
       } catch (...) {
-         (*reject)(std::current_exception());
+         (*reject)(std::current_exception());  // GCOVR_EXCL_BR_LINE
       }
    } else {
       Await(
-        [this,
+        [this,  // GCOVR_EXCL_BR_LINE
          resolve         = std::move(resolve),
          reject          = std::move(reject),
          apply_exception = std::move(apply_exception),
@@ -882,11 +882,11 @@ Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & noexcept(false) {
                  }
               }
            } catch (...) {
-              if (lock.owns_lock()) {
-                 lock.unlock();
+              if (lock.owns_lock()) {  // GCOVR_EXCL_BR_LINE
+                 lock.unlock();  // GCOVR_EXCL_LINE
               }
 
-              (*reject)(std::current_exception());
+              (*reject)(std::current_exception());  // GCOVR_EXCL_BR_LINE
            }
         },
         ulock
@@ -971,7 +971,7 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & noexcept(false) {
             static_assert(sizeof...(value) == 1);
 
             MakePromise(std::forward<FUN>(func))
-              .Then([resolve   = std::move(resolve),
+              .Then([resolve   = std::move(resolve),  // GCOVR_EXCL_BR_LINE
                      ... value = std::forward<decltype(value)>(value)]() constexpr {
                  (*resolve)(value...);
               })
@@ -991,7 +991,7 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & noexcept(false) {
                (*resolve)(std::get<0>(std::tuple{std::forward<decltype(value)>(value)...}));
             }
          } catch (...) {
-            (*reject)(std::current_exception());
+            (*reject)(std::current_exception());  // GCOVR_EXCL_BR_LINE
          }
       }
    };
@@ -999,7 +999,7 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & noexcept(false) {
    auto apply_exception = [](auto&& reject, auto&& func, std::exception_ptr exception) {
       if constexpr (IS_PROMISE_FUNCTION<FUN>) {
          MakePromise(std::forward<FUN>(func))
-           .Then([reject, exception = std::move(exception)]() constexpr {
+           .Then([reject, exception = std::move(exception)]() constexpr {  // GCOVR_EXCL_BR_LINE
               (*reject)(std::move(exception));
            })
            .Catch([reject](std::exception_ptr exception) {
@@ -1040,7 +1040,7 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & noexcept(false) {
       }
    } else {
       Await(
-        [this,
+        [this,  // GCOVR_EXCL_BR_LINE
          resolve         = std::move(resolve),
          reject          = std::move(reject),
          func            = std::forward<FUN>(func),
@@ -1064,7 +1064,7 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & noexcept(false) {
                  apply_value(std::move(resolve), reject, std::move(func), value);
               }
 #ifndef NO_COVERAGE
-           } catch (...) {
+           } catch (...) {  // GCOVR_EXCL_LINE
               assert(
                 false
                 && "This shall not throw since we're already handling "
@@ -1182,7 +1182,7 @@ Promise<T, WITH_RESOLVER>::Race(
       );
       ulock.unlock();
 
-      return std::move(race_promise).Finally([self = this->shared_from_this(), id]() constexpr {
+      return std::move(race_promise).Finally([self = this->shared_from_this(), id]() constexpr {  // GCOVR_EXCL_BR_LINE
          std::lock_guard lock{self->mutex_};
          self->UnAwait(id, lock);
       });

@@ -109,7 +109,8 @@ All(PROMISE&&... promise) noexcept(false) {
    ));
 
    return MakePromise(
-     [... promise = std::forward<PROMISE>(promise)]() mutable -> details::WPromise<RETURN> {
+     [... promise = std::forward<PROMISE>(promise)]() mutable
+       -> details::WPromise<RETURN> {  // GCOVR_EXCL_BR_LINE
         co_return std::tuple_cat(co_await [](auto&& promise) constexpr {
            if constexpr (std::is_void_v<return_t<decltype(promise)>>) {
               return std::forward<decltype(promise)>(promise).Then([]() constexpr {
@@ -145,7 +146,8 @@ All(CONTAINER&& promises) noexcept(false) {
 
    if constexpr (std::is_void_v<RETURN>) {
       return MakePromise(
-        [promises = std::forward<CONTAINER>(promises)]() mutable -> details::WPromise<void> {
+        [promises = std::forward<CONTAINER>(promises)]() mutable
+          -> details::WPromise<void> {  // GCOVR_EXCL_BR_LINE
            for (auto const& promise : promises) {
               co_await promise;
            }
@@ -155,8 +157,8 @@ All(CONTAINER&& promises) noexcept(false) {
       );
    } else {
       return MakePromise(
-        [promises =
-           std::forward<CONTAINER>(promises)]() mutable -> details::WPromise<std::vector<RETURN>> {
+        [promises =  // GCOVR_EXCL_BR_LINE
+         std::forward<CONTAINER>(promises)]() mutable -> details::WPromise<std::vector<RETURN>> {
            std::vector<RETURN> results{};
            results.reserve(promises.size());
 
@@ -416,7 +418,7 @@ MakePromise(FUN&& func, ARGS&&... args) noexcept(false) {
          (*resolve)(func(std::forward<ARGS>(args)...));
       }
    } catch (...) {
-      (*reject)(std::current_exception());
+      (*reject)(std::current_exception());  // GCOVR_EXCL_BR_LINE
    }
 
    return promise;

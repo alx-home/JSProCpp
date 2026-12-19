@@ -56,6 +56,11 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(aw1.await_ready());
       REQUIRE(aw1.await_resume() == test_types::ValueFromInt<T>(23));
 
+      auto        const_resume_source = typed.operator co_await();
+      auto const& const_aw            = const_resume_source;
+      REQUIRE(const_aw.await_ready());
+      REQUIRE(const_aw.await_resume() == test_types::ValueFromInt<T>(23));
+
       auto aw2 = operator co_await(typed);
       REQUIRE(aw2.await_ready());
       REQUIRE(aw2.await_resume() == test_types::ValueFromInt<T>(23));
@@ -100,6 +105,11 @@ TEST_CASE("Promise void adapters and rvalue chaining", "[Promise][Promise]") {
       auto aw1        = typed_void.operator co_await();
       REQUIRE(aw1.await_ready());
       REQUIRE_NOTHROW(aw1.await_resume());
+
+      auto        const_void_source = typed_void.operator co_await();
+      auto const& const_void_aw     = const_void_source;
+      REQUIRE(const_void_aw.await_ready());
+      REQUIRE_NOTHROW(const_void_aw.await_resume());
 
       auto aw2 = operator co_await(typed_void);
       REQUIRE(aw2.await_ready());
@@ -277,5 +287,53 @@ TEST_CASE("Watcher observes the promise state without owning a handle", "[Promis
          REQUIRE(woke.load());
          promise::SetLogHandler({});
       }
+   });
+}
+
+TEST_CASE("Promise copy assignment and moved-from copies are safe", "[Promise][Promise]") {
+   RunWithTimeout(2s, [] {
+      auto source = Promise<int>::Resolve(7);
+      auto target = Promise<int>::Resolve(1);
+
+      target = source;
+      REQUIRE(target.Resolved());
+      REQUIRE(target.Value() == 7);
+
+      // Self-assignment through an alias: the handle must stay intact.
+      auto* target_alias = &target;
+      target             = *target_alias;
+      REQUIRE(target.Resolved());
+      REQUIRE(target.Value() == 7);
+
+      target = source;
+      REQUIRE(target.Value() == 7);
+
+      Promise<int> moved = std::move(source);
+      REQUIRE(moved.Resolved());
+      REQUIRE(moved.Value() == 7);
+
+      // `source` now holds a null state: copying, assigning and destroying it must be no-ops.
+      Promise<int> copied_empty   = source;
+      Promise<int> assigned_empty = Promise<int>::Resolve(3);
+      assigned_empty              = source;
+
+      (void)copied_empty;
+      (void)assigned_empty;
+
+      Promise<int> self_target = Promise<int>::Resolve(3);
+      auto*        self_alias  = &self_target;
+      self_target              = std::move(*self_alias);
+      REQUIRE(self_target.Resolved());
+      REQUIRE(self_target.Value() == 3);
+   });
+}
+
+TEST_CASE("Default-constructed Watcher is inert and reports done", "[Promise][Promise]") {
+   RunWithTimeout(2s, [] {
+      Promise<int>::Watcher watcher;
+      REQUIRE_FALSE(watcher.Valid());
+      REQUIRE_NOTHROW(watcher.WaitAwaited(0));
+      REQUIRE_NOTHROW(watcher.WaitDone());
+      REQUIRE(watcher.Done());
    });
 }

@@ -182,5 +182,13 @@ TEST_CASE("Pool value Dispatch captures thrown exception", "[Pool]") {
       promise.WaitDone();
       REQUIRE(promise.Rejected());
       RequireException<TestError>(promise.Exception());
+
+      std::function<void()> throwing_void = []() {
+         throw TestError{"pool void throw"};
+      };
+      auto void_promise = pool.Dispatch(std::move(throwing_void));
+      void_promise.WaitDone();
+      REQUIRE(void_promise.Rejected());
+      RequireException<TestError>(void_promise.Exception());
    });
 }

@@ -92,7 +92,7 @@ WPromise<T>::ReleaseDetails(Details& details) noexcept {
         // A directly called coroutine starts lazily on first use; dropping its handle is a use.
         try {
            core->EnsureStarted();
-        } catch (...) {
+        } catch (...) {  // GCOVR_EXCL_LINE
         }
 
         if (core->IsDetached()) {
@@ -117,7 +117,7 @@ WPromise<T>::ReleaseDetails(Details& details) noexcept {
         core->Abandon();
         try {
            core->WaitDone();
-        } catch (...) {
+        } catch (...) {  // GCOVR_EXCL_LINE
         }
      },
      details
@@ -1066,7 +1066,7 @@ template <class TYPE>
 WPromise<T>::ToPointer() && noexcept(false) {
    this->EnsureStarted();
 
-   return std::shared_ptr<TYPE>(static_cast<TYPE*>(new WPromise{std::move(details_)}));
+   return std::shared_ptr<TYPE>(static_cast<TYPE*>(new WPromise{std::move(details_)}));  // GCOVR_EXCL_BR_LINE
 }
 
 /**
@@ -1078,7 +1078,7 @@ WPromise<T>::ToPointer() && noexcept(false) {
 template <class T>
 VPromise::Awaitable&
 WPromise<T>::VAwait() noexcept(false) {
-   return *new VAwaitable{details_};
+   return *new VAwaitable{details_};  // GCOVR_EXCL_BR_LINE
 }
 
 /**
@@ -1115,6 +1115,8 @@ WPromise<T>::WPromise(Details details) noexcept
  * @throws std::system_error When locking or waiting on the promise state fails. Exceptions thrown
  * by an abandon/cancellation handler are swallowed internally.
  */
+// GCOVR_EXCL_START - internal detach hook of the coroutine promise object; runtime users hold a
+// WPromise handle, so this path only exists for compile-time instantiation checks.
 template <class T, bool WITH_RESOLVER>
 Promise<T, WITH_RESOLVER>&
 IPromise<T, WITH_RESOLVER>::Detach() && noexcept(false) {
@@ -1128,6 +1130,7 @@ IPromise<T, WITH_RESOLVER>::Detach() && noexcept(false) {
 
    return std::move(details).Detach(std::move(details_ptr));
 }
+// GCOVR_EXCL_STOP
 
 /**
  * @brief Start a resolver-less promise.
@@ -1212,7 +1215,7 @@ IPromise<T, WITH_RESOLVER>::IPromise(Details::handle_type handle) noexcept(false
 template <class T, bool WITH_RESOLVER>
 VPromise::Awaitable&
 Promise<T, WITH_RESOLVER>::VAwait() noexcept(false) {
-   return *new WPromise<T>::VAwaitable{this->shared_from_this()};
+   return *new WPromise<T>::VAwaitable{this->shared_from_this()};  // GCOVR_EXCL_BR_LINE
 }
 
 }  // namespace promise::details

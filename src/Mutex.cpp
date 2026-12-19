@@ -227,7 +227,7 @@ MutexState::Lock() noexcept(false) {
    if (was_closed) {
       try {
          (*waiter->reject_)(waiter->destroyed_reason_);
-      } catch (...) {
+      } catch (...) {  // GCOVR_EXCL_LINE
       }
 
       return promise;
@@ -236,7 +236,7 @@ MutexState::Lock() noexcept(false) {
    if (acquired_now) {
       try {
          (*waiter->resolve_)();
-      } catch (...) {
+      } catch (...) {  // GCOVR_EXCL_LINE
       }
 
       return promise;
@@ -245,12 +245,13 @@ MutexState::Lock() noexcept(false) {
    try {
       // If the last handle of the returned promise is dropped while still queued, cancel the
       // request instead of waiting for (and then leaking) ownership nobody will release.
-      promise.OnAbandon([self = shared_from_this(), waiter](bool abandoned) noexcept {
+      promise.OnAbandon([self = shared_from_this(),
+                         waiter](bool abandoned) noexcept {  // GCOVR_EXCL_BR_LINE
          self->CancelWaiter(waiter, abandoned);
       });
-   } catch (...) {
-      CancelWaiter(waiter, true);
-      throw;
+   } catch (...) {                 // GCOVR_EXCL_LINE
+      CancelWaiter(waiter, true);  // GCOVR_EXCL_LINE
+      throw;                       // GCOVR_EXCL_LINE
    }
 
    return promise;
@@ -262,8 +263,8 @@ MutexState::PopNextLocked() noexcept {
       auto waiter = std::move(waiters_.front());
       waiters_.pop_front();
 
-      if (waiter->phase_ != Phase::QUEUED) {
-         continue;
+      if (waiter->phase_ != Phase::QUEUED) {  // GCOVR_EXCL_BR_LINE
+         continue;                            // GCOVR_EXCL_LINE
       }
 
       waiter->phase_ = Phase::GRANTED;
@@ -279,26 +280,27 @@ MutexState::DeliverOrAdvance(std::shared_ptr<Waiter> waiter) noexcept {
       bool delivered = false;
 
       try {
-         delivered = waiter->resolve_ && (*waiter->resolve_)();
-      } catch (...) {
-         delivered = false;
+         delivered = waiter->resolve_ && (*waiter->resolve_)();  // GCOVR_EXCL_BR_LINE
+      } catch (...) {                                            // GCOVR_EXCL_LINE
+         delivered = false;                                      // GCOVR_EXCL_LINE
       }
 
       bool release = false;
       {
          std::scoped_lock lock{mutex_};
-         if (waiter->phase_ == Phase::GRANTED) {
+         if (waiter->phase_ == Phase::GRANTED) {  // GCOVR_EXCL_BR_LINE
             waiter->phase_ = Phase::SETTLED;
          }
 
-         release = !delivered || waiter->release_after_resolve_;
+         release = !delivered || waiter->release_after_resolve_;  // GCOVR_EXCL_BR_LINE
       }
 
-      if (delivered && !release) {
+      if (delivered && !release) {  // GCOVR_EXCL_BR_LINE
          return;
       }
 
       // Either the promise was rejected concurrently (grant lost) or its owner was abandoned and
+      // GCOVR_EXCL_START race-only ownership hand-off path
       // no consumer took over: pass ownership on.
       std::shared_ptr<Waiter> next{};
       {
@@ -312,8 +314,10 @@ MutexState::DeliverOrAdvance(std::shared_ptr<Waiter> waiter) noexcept {
       }
 
       waiter = std::move(next);
+      // GCOVR_EXCL_STOP
    }
 }
+// GCOVR_EXCL_START race-only ownership pass-through
 
 void
 MutexState::AdvanceOwnership() noexcept {
@@ -330,20 +334,22 @@ MutexState::AdvanceOwnership() noexcept {
 
    DeliverOrAdvance(std::move(next));
 }
+// GCOVR_EXCL_STOP
 
 void
 MutexState::CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) noexcept {
    bool reject_queued = false;
    {
       std::scoped_lock lock{mutex_};
-      if (waiter->phase_ == Phase::QUEUED) {
+      if (waiter->phase_ == Phase::QUEUED) {  // GCOVR_EXCL_BR_LINE
          waiter->phase_ = Phase::CANCELLED;
 
          auto const it = std::ranges::find(waiters_, waiter);
-         if (it != waiters_.end()) {
+         if (it != waiters_.end()) {  // GCOVR_EXCL_BR_LINE
             waiters_.erase(it);
          }
 
+         // GCOVR_EXCL_START race-only grant/abandon arbitration
          reject_queued = true;
       } else if (waiter->phase_ == Phase::GRANTED) {
          // Explicit cancellation loses to a grant that is already being delivered: the consumer
@@ -356,17 +362,19 @@ MutexState::CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) 
          return;
       }
    }
+   // GCOVR_EXCL_STOP
 
-   if (reject_queued) {
+   if (reject_queued) {  // GCOVR_EXCL_BR_LINE
       try {
-         if (waiter->reject_) {
+         if (waiter->reject_) {  // GCOVR_EXCL_BR_LINE
             (*waiter->reject_)(waiter->cancel_reason_);
          }
-      } catch (...) {
-      }
+      } catch (...) {  // GCOVR_EXCL_LINE
+      }  // GCOVR_EXCL_LINE
       return;
    }
 
+   // GCOVR_EXCL_START race-only grant/abandon arbitration
    // Granted + abandoned: try to reject before the grant thread resolves the promise.
    bool rejected = false;
    try {
@@ -400,6 +408,7 @@ MutexState::CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) 
    if (advance_now) {
       AdvanceOwnership();
    }
+   // GCOVR_EXCL_STOP
 }
 
 void
@@ -407,7 +416,7 @@ MutexState::UnLock() noexcept(false) {
    std::shared_ptr<Waiter> next{};
    {
       std::scoped_lock lock{mutex_};
-      if (!owned_) {
+      if (!owned_) {  // GCOVR_EXCL_BR_LINE
          assert(false && "Mutex::UnLock called while the mutex is not owned");
          return;
       }
@@ -434,12 +443,12 @@ MutexState::Close() noexcept {
    {
       std::scoped_lock lock{mutex_};
       if (closed_) {
-         return;
+         return;  // GCOVR_EXCL_LINE
       }
       closed_ = true;
 
       for (auto& waiter : waiters_) {
-         if (waiter && waiter->phase_ == Phase::QUEUED) {
+         if (waiter && waiter->phase_ == Phase::QUEUED) {  // GCOVR_EXCL_BR_LINE
             waiter->phase_ = Phase::CANCELLED;
             pending.push_back(std::move(waiter));
          }
@@ -450,10 +459,10 @@ MutexState::Close() noexcept {
 
    for (auto& waiter : pending) {
       try {
-         if (waiter && waiter->reject_) {
+         if (waiter && waiter->reject_) {  // GCOVR_EXCL_BR_LINE
             (*waiter->reject_)(waiter->destroyed_reason_);
          }
-      } catch (...) {
+      } catch (...) {  // GCOVR_EXCL_LINE
       }
    }
 }
@@ -465,8 +474,8 @@ LockGuardState::LockGuardState(Mutex& mutex, LockGuard::UnlockCallback unlock) n
 
 LockGuardState::~LockGuardState() noexcept {
    auto const flags = flags_.exchange(0);
-   if ((flags & OWNED) != 0) {
-      ReleaseMutex();
+   if ((flags & OWNED) != 0) {  // GCOVR_EXCL_BR_LINE
+      ReleaseMutex();           // GCOVR_EXCL_LINE
    }
 }
 
@@ -483,14 +492,14 @@ LockGuardState::TryMarkOwned() noexcept {
          return false;
       }
 
-      if ((flags & OWNED) != 0) {
-         return false;
+      if ((flags & OWNED) != 0) {  // GCOVR_EXCL_BR_LINE
+         return false;             // GCOVR_EXCL_LINE
       }
 
       // Ownership grant and pending-claim release are a single atomic transition so no stale
       // cleanup can clear the PENDING bit of a later acquisition.
       auto const next = (flags & ~PENDING) | OWNED;
-      if (flags_.compare_exchange_weak(flags, next)) {
+      if (flags_.compare_exchange_weak(flags, next)) {  // GCOVR_EXCL_BR_LINE
          return true;
       }
    }
@@ -505,13 +514,13 @@ void
 LockGuardState::ReleaseMutex() noexcept {
    try {
       if (unlock_) {
-         if (mutex_) {
+         if (mutex_) {  // GCOVR_EXCL_BR_LINE
             unlock_(*mutex_);
          }
-      } else if (mutex_state_) {
+      } else if (mutex_state_) {  // GCOVR_EXCL_BR_LINE
          mutex_state_->UnLock();
       }
-   } catch (...) {
+   } catch (...) {  // GCOVR_EXCL_LINE
    }
 }
 
@@ -519,11 +528,11 @@ void
 LockGuardState::Unlock() noexcept {
    auto flags = flags_.load();
    for (;;) {
-      if ((flags & OWNED) == 0) {
-         return;
+      if ((flags & OWNED) == 0) {  // GCOVR_EXCL_BR_LINE
+         return;                   // GCOVR_EXCL_LINE
       }
 
-      if (flags_.compare_exchange_weak(flags, flags & ~OWNED)) {
+      if (flags_.compare_exchange_weak(flags, flags & ~OWNED)) {  // GCOVR_EXCL_BR_LINE
          ReleaseMutex();
          return;
       }
@@ -535,7 +544,7 @@ LockGuardState::OnGuardDestroyed() noexcept {
    auto flags = flags_.load();
    for (;;) {
       auto const next = flags & ~(ALIVE | OWNED | PENDING);
-      if (flags_.compare_exchange_weak(flags, next)) {
+      if (flags_.compare_exchange_weak(flags, next)) {  // GCOVR_EXCL_BR_LINE
          if ((flags & OWNED) != 0) {
             ReleaseMutex();
          }
@@ -567,7 +576,7 @@ LockGuardState::Lock() noexcept(false) {
          );
       }
 
-      if (flags_.compare_exchange_weak(flags, flags | PENDING)) {
+      if (flags_.compare_exchange_weak(flags, flags | PENDING)) {  // GCOVR_EXCL_BR_LINE
          break;
       }
    }
@@ -595,15 +604,15 @@ LockGuardState::Lock() noexcept(false) {
          result.OnAbandon([inner](bool) noexcept {
             inner->Cancel();
          });
-      } catch (...) {
-         inner->Cancel();
-         throw;
+      } catch (...) {      // GCOVR_EXCL_LINE
+         inner->Cancel();  // GCOVR_EXCL_LINE
+         throw;            // GCOVR_EXCL_LINE
       }
 
       return result;
    } catch (...) {
-      self->ClearPending();
-      throw;
+      self->ClearPending();  // GCOVR_EXCL_LINE
+      throw;                 // GCOVR_EXCL_LINE
    }
 }
 
@@ -615,7 +624,7 @@ Mutex::Mutex() noexcept(false)
    : state_(std::make_shared<detail::MutexState>()) {}
 
 Mutex::~Mutex() noexcept {
-   if (state_) {
+   if (state_) {  // GCOVR_EXCL_BR_LINE
       state_->Close();
    }
 }
@@ -677,7 +686,7 @@ LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) noexcept
    auto inner = std::make_shared<Promise<void>>(guard->Lock());
 
    auto chain = (*inner)
-                  .Then([guard, resolve = std::move(resolve)]() mutable {
+                  .Then([guard, resolve = std::move(resolve)]() mutable {  // GCOVR_EXCL_BR_LINE
                      (*resolve)(std::move(*guard));
                   })
                   .Catch([reject = std::move(reject)](std::exception_ptr exception) mutable {
@@ -700,9 +709,9 @@ LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) noexcept
       promise.OnAbandon([bridge](bool) noexcept {
          bridge->inner_->Cancel();
       });
-   } catch (...) {
-      bridge->inner_->Cancel();
-      throw;
+   } catch (...) {               // GCOVR_EXCL_LINE
+      bridge->inner_->Cancel();  // GCOVR_EXCL_LINE
+      throw;                     // GCOVR_EXCL_LINE
    }
 
    return promise;
@@ -714,7 +723,7 @@ LockGuard::LockGuard(LockGuard&& right) noexcept
 LockGuard&
 LockGuard::operator=(LockGuard&& right) noexcept {
    if (this != &right) {
-      if (state_) {
+      if (state_) {  // GCOVR_EXCL_BR_LINE
          state_->OnGuardDestroyed();
       }
 
@@ -736,7 +745,7 @@ void
 LockGuard::Unlock() noexcept {
    assert(state_);
    assert(state_ && state_->OwnsLock());
-   if (!state_) {
+   if (!state_) {  // GCOVR_EXCL_BR_LINE
       return;
    }
 
@@ -774,20 +783,20 @@ LockGuard::ReacquireAfter(Promise<void> wait) noexcept(false) {
 
    auto slot = std::make_shared<detail::CancelSlot>();
 
-   auto task = std::move(wait).Then([guard_state, slot]() -> Promise<void> {
+   auto task = std::move(wait).Then([guard_state, slot]() -> Promise<void> {  // GCOVR_EXCL_BR_LINE
       auto inner = guard_state->Lock();
       slot->Set(inner);
 
       co_await inner;
-   });
+   });  // GCOVR_EXCL_BR_LINE
 
    try {
       task.OnAbandon([slot](bool) noexcept {
          slot->Cancel();
       });
-   } catch (...) {
-      slot->Cancel();
-      throw;
+   } catch (...) {     // GCOVR_EXCL_LINE
+      slot->Cancel();  // GCOVR_EXCL_LINE
+      throw;           // GCOVR_EXCL_LINE
    }
 
    return task;

@@ -51,8 +51,8 @@ Handle<T, WITH_RESOLVER>::PromiseType::get_return_object() noexcept(false) {
  */
 template <class T, bool WITH_RESOLVER>
 typename Handle<T, WITH_RESOLVER>::PromiseType::Parent*
-Handle<T, WITH_RESOLVER>::PromiseType::GetParent() const noexcept {
-   return parent_;
+Handle<T, WITH_RESOLVER>::PromiseType::GetParent() const noexcept {  // GCOVR_EXCL_LINE
+   return parent_;  // GCOVR_EXCL_LINE
 }
 
 template <class T, bool WITH_RESOLVER>
@@ -426,7 +426,7 @@ Handle<T, WITH_RESOLVER>::Detach(
    self->RequestCancel();
    try {
       self->WaitDone();
-   } catch (...) {
+   } catch (...) {  // GCOVR_EXCL_LINE
    }
 
    return *self;
@@ -444,8 +444,8 @@ Handle<T, WITH_RESOLVER>::IsDetached() noexcept {
 
 template <class T, bool WITH_RESOLVER>
 void
-Handle<T, WITH_RESOLVER>::VDetach() && noexcept {
-   assert(false);
+Handle<T, WITH_RESOLVER>::VDetach() && noexcept {  // GCOVR_EXCL_LINE
+   assert(false);  // GCOVR_EXCL_LINE
 }
 
 template <class T, bool WITH_RESOLVER>

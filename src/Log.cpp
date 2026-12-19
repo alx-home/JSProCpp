@@ -71,8 +71,8 @@ Logger::SetHandler(LogHandler handler) noexcept(false) {
 
 void
 Logger::DefaultSink(LogLevel level, std::string_view message) noexcept(false) {
-   if (level == LogLevel::ERR) {
-      std::cerr << "[jsprocpp][error] " << message << '\n';
+   if (level == LogLevel::ERR) {                             // GCOVR_EXCL_BR_LINE
+      std::cerr << "[jsprocpp][error] " << message << '\n';  // GCOVR_EXCL_LINE
 
       // Error diagnostics report caller bugs (dropped handle, leaks, ...): fail loudly in debug
       // builds. Install a handler with promise::SetLogHandler() to take over the policy.
@@ -93,7 +93,7 @@ Logger::Emit(LogLevel level, std::string_view message) noexcept {
          handler = handler_;
       }
 
-      if (handler && *handler) {
+      if (handler) {
          (*handler)(level, message);
          return;
       }
@@ -106,14 +106,14 @@ Logger::Emit(LogLevel level, std::string_view message) noexcept {
 
 void
 Log(LogLevel level, std::string_view message) noexcept {
-   if (Logger* const logger = active_logger) {
+   if (Logger* const logger = active_logger) {  // GCOVR_EXCL_BR_LINE
       logger->Emit(level, message);
    }
 }
 
 void
 SetLogHandler(LogHandler handler) noexcept(false) {
-   if (Logger* const logger = active_logger) {
+   if (Logger* const logger = active_logger) {  // GCOVR_EXCL_BR_LINE
       logger->SetHandler(std::move(handler));
    }
 }

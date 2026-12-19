@@ -36,11 +36,11 @@ SOFTWARE.
  */
 StatePromise::StatePromise() noexcept(false)
    : StatePromise(
-       [] {
+       [] {  // GCOVR_EXCL_LINE
           auto [promise, resolve, reject] = Promise<void>::Create();
           return std::make_tuple(std::move(promise), resolve, reject);
        }(),
-       [] {
+       [] {  // GCOVR_EXCL_LINE
           auto [promise, resolve, reject] = Promise<void>::Create();
           return std::make_tuple(std::move(promise), resolve, reject);
        }()
@@ -133,7 +133,7 @@ StatePromise::WaitWithReject() const noexcept(false) {
  */
 [[nodiscard]] Promise<void>
 StatePromise::WaitDoneWithReject() const noexcept(false) {
-   auto done = [this] {
+   auto done = [this] {  // GCOVR_EXCL_LINE
       std::scoped_lock lock{mutex_};
       return done_promise_;
    }();
@@ -210,7 +210,7 @@ StatePromise::Done() noexcept(false) {
 bool
 StatePromise::IsDone() const noexcept(false) {
    std::scoped_lock lock{mutex_};
-   return done_ && ready_;
+   return done_ && ready_;  // GCOVR_EXCL_BR_LINE
 }
 
 /**

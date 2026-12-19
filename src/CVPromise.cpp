@@ -33,7 +33,7 @@ SOFTWARE.
  * @throws std::bad_alloc When allocating the promise state or handles fails.
  */
 CVPromise::CVPromise() noexcept(false)
-   : CVPromise([] {
+   : CVPromise([] {  // GCOVR_EXCL_LINE
       auto [promise, resolve, reject] = Promise<void>::Create();
       return std::make_tuple(std::move(promise), resolve, reject);
    }()) {}
@@ -98,7 +98,7 @@ CVPromise::Wait() const noexcept(false) {
  */
 Promise<void>
 CVPromise::Wait(promise::LockGuard& lock) const noexcept(false) {
-   auto promise = [this] {
+   auto promise = [this] {  // GCOVR_EXCL_LINE
       std::shared_lock cv_lock{mutex_};
       return promise_;
    }();

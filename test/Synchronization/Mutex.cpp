@@ -1496,3 +1496,82 @@ TEST_CASE(
       REQUIRE_FALSE(mutex.OwnsLock());
    });
 }
+
+TEST_CASE(
+  "A LockGuard can still queue a Lock after its Mutex was destroyed",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      auto               mutex = std::make_unique<promise::Mutex>();
+      promise::LockGuard guard{*mutex};
+
+      mutex.reset();
+
+      auto rejected = guard.Lock();
+      rejected.WaitDone();
+      REQUIRE(rejected.Done());
+      REQUIRE(rejected.Rejected());
+      RequireException<promise::Exception>(rejected.Exception());
+      REQUIRE_FALSE(guard.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "A LockGuard rejects Lock while it already owns the lock",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard guard{mutex};
+
+      auto first = guard.Lock();
+      first.WaitDone();
+      REQUIRE(first.Done());
+      REQUIRE(first.Resolved());
+      REQUIRE(guard.OwnsLock());
+
+      auto second = guard.Lock();
+      second.WaitDone();
+      REQUIRE(second.Done());
+      REQUIRE(second.Rejected());
+      RequireException<promise::Exception>(second.Exception());
+      REQUIRE(guard.OwnsLock());
+
+      guard.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Cancelling a CVPromise Wait(lock) before Notify cancels the reacquisition",
+  "[Synchronization][Mutex][CVPromise]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard guard{mutex};
+      CVPromise          cv;
+
+      auto wait = cv.Wait(guard);
+      REQUIRE_FALSE(wait.Done());
+
+      std::atomic<bool> dropping{false};
+      std::thread       dropper([wait = std::move(wait), &dropping]() mutable {
+         dropping.store(true);
+         wait = Promise<void>::Resolve();
+      });
+
+      while (!dropping.load()) {
+         std::this_thread::yield();
+      }
+      // Give the dropping thread time to run the abandon handler before Notify resolves the wait.
+      std::this_thread::sleep_for(50ms);
+
+      cv.Notify();
+      dropper.join();
+
+      if (guard.OwnsLock()) {
+         guard.Unlock();
+      }
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}

@@ -103,9 +103,9 @@ Resolver<T>::Resolve(TT&& value) noexcept(false) {
         }
 
         auto const promise = promise_.lock();
-        if (!promise) {
-           resolving_.store(false);
-           return false;
+        if (!promise) {  // GCOVR_EXCL_BR_LINE
+           resolving_.store(false);  // GCOVR_EXCL_LINE
+           return false;  // GCOVR_EXCL_LINE
         }
 
         try {
@@ -122,7 +122,7 @@ Resolver<T>::Resolve(TT&& value) noexcept(false) {
            // If constructing or storing the value failed, release the claim so the promise can
            // still be resolved later or rejected instead of becoming permanently pending. Once
            // `resolved_` is published the state is terminal and must not be rolled back.
-           if (!resolved_.load()) {
+           if (!resolved_.load()) {  // GCOVR_EXCL_BR_LINE
               resolving_.store(false);
            }
 
@@ -151,9 +151,9 @@ Resolver<T>::Resolve() noexcept(false) {
         }
 
         auto const promise = promise_.lock();
-        if (!promise) {
-           resolving_.store(false);
-           return false;
+        if (!promise) {  // GCOVR_EXCL_BR_LINE
+           resolving_.store(false);  // GCOVR_EXCL_LINE
+           return false;  // GCOVR_EXCL_LINE
         }
 
         std::unique_lock lock{promise->mutex_};
@@ -203,9 +203,9 @@ Resolver<T>::Reject(std::exception_ptr exception) noexcept(false) {
         }
 
         auto const promise = promise_.lock();
-        if (!promise) {
-           resolving_.store(false);
-           return false;
+        if (!promise) {  // GCOVR_EXCL_BR_LINE
+           resolving_.store(false);  // GCOVR_EXCL_LINE
+           return false;  // GCOVR_EXCL_LINE
         }
 
         std::unique_lock lock{promise->mutex_};

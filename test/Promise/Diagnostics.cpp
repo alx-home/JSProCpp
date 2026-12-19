@@ -231,6 +231,22 @@ TEST_CASE("OnAbandon handler exceptions are contained", "[Promise][Diagnostics]"
       // The rejector was already used by the handler.
       REQUIRE_FALSE((*reject)(std::make_exception_ptr(TestError{"ignored"})));
       REQUIRE(capture.entries.empty());
+
+      // Explicit Cancel() also contains handler exceptions.
+      auto [pending2, resolve2, reject2] = Promise<void>::Create();
+      (void)resolve2;
+      int cancel_calls = 0;
+      pending2.OnAbandon([&](bool) {
+         ++cancel_calls;
+         (*reject2)(std::make_exception_ptr(TestError{"cancel handler"}));
+         throw TestError{"cancel handler failure"};
+      });
+
+      REQUIRE_NOTHROW(pending2.Cancel());
+      REQUIRE(cancel_calls == 1);
+      REQUIRE(pending2.Done());
+      REQUIRE(pending2.Rejected());
+      RequireException<TestError>(pending2.Exception());
    });
 }
 
