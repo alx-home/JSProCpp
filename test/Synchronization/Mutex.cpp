@@ -1369,6 +1369,98 @@ TEST_CASE(
 }
 
 TEST_CASE(
+  "Detaching a copy of a queued Mutex::Lock keeps the remaining handle alive",
+  "[Synchronization][Mutex]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+      auto           first = mutex.Lock();
+      REQUIRE(first.Done());
+      REQUIRE(mutex.OwnsLock());
+
+      auto queued = mutex.Lock();
+      REQUIRE_FALSE(queued.Done());
+
+      auto copy = queued;
+      std::move(copy).Detach();
+
+      // Another handle still owns the queued acquisition: detaching one copy must not cancel it.
+      REQUIRE_FALSE(queued.Done());
+      REQUIRE_FALSE(queued.Rejected());
+
+      mutex.UnLock();
+      queued.WaitDone();
+      REQUIRE(queued.Done());
+      REQUIRE(queued.Resolved());
+      REQUIRE(mutex.OwnsLock());
+
+      mutex.UnLock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Dropping the remaining handle after detaching a copy still cancels the acquisition",
+  "[Synchronization][Mutex]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+      auto           first = mutex.Lock();
+      REQUIRE(first.Done());
+      REQUIRE(mutex.OwnsLock());
+
+      auto queued = mutex.Lock();
+      REQUIRE_FALSE(queued.Done());
+
+      auto copy = queued;
+      std::move(copy).Detach();
+      REQUIRE_FALSE(queued.Done());
+
+      // The detached copy must not have marked the promise detached: dropping the last handle
+      // is still a cancellation-aware abandonment, so the queued waiter is cancelled instead of
+      // leaking the lock on hand-off.
+      queued = Promise<void>::Resolve();
+      REQUIRE(queued.Resolved());
+
+      mutex.UnLock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Detaching a copy of a pending LockGuard::Lock keeps the remaining handle acquiring",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      promise::LockGuard waiter{mutex};
+      auto               pending = waiter.Lock();
+      REQUIRE_FALSE(pending.Done());
+
+      auto copy = pending;
+      std::move(copy).Detach();
+
+      REQUIRE_FALSE(pending.Done());
+      REQUIRE_FALSE(pending.Rejected());
+      REQUIRE_FALSE(waiter.OwnsLock());
+
+      owner.Unlock();
+      pending.WaitDone();
+      REQUIRE(pending.Done());
+      REQUIRE(pending.Resolved());
+      REQUIRE(waiter.OwnsLock());
+      REQUIRE(mutex.OwnsLock());
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
   "Cancelling a pending LockGuard::Lock rejects with promise::Exception and clears the claim",
   "[Synchronization][Mutex][LockGuard]"
 ) {

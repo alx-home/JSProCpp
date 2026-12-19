@@ -46,7 +46,7 @@ namespace promise::details {
  */
 template <class T>
 void
-WPromise<T>::EnsureStarted() const noexcept {
+WPromise<T>::EnsureStarted() const {
    std::visit(
      [](auto const& state) constexpr {
         if (state) {

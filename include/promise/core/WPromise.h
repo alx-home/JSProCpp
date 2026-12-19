@@ -506,7 +506,7 @@ private:
     * every consuming entry point calls this helper first so the coroutine starts lazily on first
     * use. Already started promises are left untouched. Thread-safe and idempotent.
     */
-   void EnsureStarted() const noexcept;
+   void EnsureStarted() const;
 
    /**
     * @brief Increment the ownership count of every non-null alternative in @p details.

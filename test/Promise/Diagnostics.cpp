@@ -258,6 +258,41 @@ TEST_CASE("Detach on a copy exempts the promise from abandonment", "[Promise][Di
 }
 
 TEST_CASE(
+  "Detach on a copy of an OnAbandon promise leaves the remaining handle pending",
+  "[Promise][Diagnostics]"
+) {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [promise, resolve, reject] = Promise<void>::Create();
+      (void)reject;
+
+      int  calls          = 0;
+      bool abandoned_flag = true;
+      promise.OnAbandon([&](bool abandoned) {
+         ++calls;
+         abandoned_flag = abandoned;
+         (*resolve)();
+      });
+
+      auto copy = promise;
+      std::move(copy).Detach();
+
+      // `promise` is still alive: detaching one copy must neither cancel it nor invoke the handler.
+      REQUIRE(calls == 0);
+      REQUIRE_FALSE(promise.Done());
+      REQUIRE_FALSE(promise.Rejected());
+
+      REQUIRE((*resolve)());
+      REQUIRE(promise.Done());
+      REQUIRE(promise.Resolved());
+      REQUIRE(calls == 0);
+      REQUIRE(abandoned_flag);
+      REQUIRE(capture.entries.empty());
+   });
+}
+
+TEST_CASE(
   "Detach on a cancellation-aware promise cancels it explicitly",
   "[Promise][Diagnostics]"
 ) {

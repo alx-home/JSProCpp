@@ -356,9 +356,12 @@ Handle<T, WITH_RESOLVER>::OnResolved(this SELF&& self, std::unique_lock<std::sha
  * alive through self_owned_ until it completes: it is never abandoned afterwards.
  *
  * A cancellation-aware pending promise (one that registered an OnAbandon handler, such as
- * Mutex::Lock() / LockGuard::Lock()) cannot simply be exempted from abandonment: no consumer
- * remains to release the acquired resource. It is cancelled explicitly (handler invoked with
- * `abandoned == false`) and Detach() waits for its completion, like dropping the last handle.
+ * Mutex::Lock() / LockGuard::Lock()) cannot simply be exempted from abandonment when it is the
+ * last handle and no awaiter consumes it: nobody remains to release the acquired resource. It
+ * is then cancelled explicitly (handler invoked with `abandoned == false`) and Detach() waits
+ * for its completion, like dropping the last handle. When another live handle still owns the
+ * promise (or an awaiter is registered), detaching a copy only relinquishes that copy: the
+ * promise is neither cancelled nor marked detached, and the remaining handle keeps ownership.
  *
  * @param self Shared ownership of the promise details.
  *
@@ -377,12 +380,19 @@ Handle<T, WITH_RESOLVER>::Detach(std::shared_ptr<details::Promise<T, WITH_RESOLV
       // This handle stops being an owning handle. The lock is held across the decrement and the
       // detached_ flag update so a concurrent last-handle drop that observes a zero count in
       // ReleaseDetails either sees detached_ == true or is ordered after this handle's decrement.
-      (void)result.RemoveHandle();
+      auto const remaining = result.RemoveHandle();
 
       if (!IsDone(lock)) {
          if (result.abandon_handler_ && result.awaiters_.empty()) {
-            // Cancellation-aware and no consumer remains: cancel rather than detach.
-            cancel_aware = true;
+            if (remaining == 0) {
+               // Cancellation-aware and no handle/consumer remains: cancel rather than detach.
+               cancel_aware = true;
+            } else {
+               // Other live handles still own the promise: only relinquish this copy. Do not set
+               // detached_: a later drop of the remaining handle must still cancel it (or report)
+               // as usual instead of hitting the IsDetached() early-return in ReleaseDetails.
+               return result;
+            }
          } else {
             // Either a plain fire-and-forget promise, or a source handle consumed by an rvalue
             // continuation (awaiters remain): keep the state alive for its consumers.
@@ -397,8 +407,8 @@ Handle<T, WITH_RESOLVER>::Detach(std::shared_ptr<details::Promise<T, WITH_RESOLV
       }
    }
 
-   // Cancellation-aware promise: no consumer remains to release what the operation will acquire,
-   // so cancel it explicitly instead of detaching fire-and-forget.
+   // Cancellation-aware promise: no handle or consumer remains to release what the operation will
+   // acquire, so cancel it explicitly instead of detaching fire-and-forget.
    self->RequestCancel();
    try {
       self->WaitDone();
