@@ -380,9 +380,12 @@ Handle<T, WITH_RESOLVER>::Detach(std::shared_ptr<details::Promise<T, WITH_RESOLV
       (void)result.RemoveHandle();
 
       if (!IsDone(lock)) {
-         if (result.abandon_handler_) {
+         if (result.abandon_handler_ && result.awaiters_.empty()) {
+            // Cancellation-aware and no consumer remains: cancel rather than detach.
             cancel_aware = true;
          } else {
+            // Either a plain fire-and-forget promise, or a source handle consumed by an rvalue
+            // continuation (awaiters remain): keep the state alive for its consumers.
             result.self_owned_ = std::move(self);
             result.detached_   = true;
             result.cv_.notify_all();

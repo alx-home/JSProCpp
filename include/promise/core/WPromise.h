@@ -335,8 +335,9 @@ public:
     * pending (no consumer remains) and `false` when `Cancel()` requested cancellation explicitly.
     * It is not invoked when the promise completed concurrently with the drop. It must not throw
     * and must ensure the promise completes, because the dropping destructor waits for completion
-    * afterwards. A detached promise is never abandoned: dropping remaining handles after
-    * `Detach()` does not invoke the handler.
+    * afterwards. A plain detached promise is never abandoned: dropping remaining handles after
+    * `Detach()` does not invoke the handler. A cancellation-aware promise detached with no
+    * remaining awaiter is cancelled explicitly instead (handler invoked with `abandoned == false`).
     *
     * @param handler Callback to run on abandonment or cancellation; may be empty to remove it.
     */
@@ -464,10 +465,16 @@ public:
    /**
     * @brief Detach so the promise can live independently of this handle.
     *
-    * Relinquishes this handle (it no longer counts as an owning handle) and marks a pending
-    * promise as detached: it keeps itself alive until completion and is never abandoned, even
-    * when no other handle remains. Dropping other copies of the handle afterwards neither
-    * cancels nor reports the promise.
+    * Relinquishes this handle (it no longer counts as an owning handle). A pending plain promise
+    * is marked detached: it keeps itself alive until completion and is never abandoned, even when
+    * no other handle remains; dropping other copies afterwards neither cancels nor reports it.
+    *
+    * A pending cancellation-aware promise (registered `OnAbandon` handler) with no remaining
+    * awaiter cannot be detached fire-and-forget: `Detach()` cancels it explicitly (handler
+    * invoked with `abandoned == false`) and waits for completion, so the underlying operation
+    * cannot acquire a resource nobody will release. A source handle consumed by an rvalue chain
+    * (`Then`/`Catch`/`Finally`/`Race`) still has its continuation as an awaiter and is detached
+    * normally.
     *
     * @note Best practice: detach only when the promise must outlive this handle.
     */
@@ -696,7 +703,8 @@ public:
     * @brief Detach so the promise can live independently of this handle.
     *
     * Same contract as `WPromise::Detach()`: the detached handle stops counting as an owning
-    * handle and the promise is exempted from abandonment.
+    * handle; a plain pending promise is exempted from abandonment while a cancellation-aware
+    * promise with no remaining awaiter is cancelled explicitly and awaited.
     *
     * @return Reference to promise details.
     * @note Best practice: detach only when the promise must outlive this handle.

@@ -242,26 +242,46 @@ TEST_CASE("Detach on a copy exempts the promise from abandonment", "[Promise][Di
       (void)reject;
       auto watcher = promise.Watch();
 
-      int abandon_calls = 0;
-      promise.OnAbandon([&](bool) {
-         ++abandon_calls;
-         (*resolve)();
-      });
-
       auto copy = promise;
       std::move(copy).Detach();
-      REQUIRE(abandon_calls == 0);
 
       // Reassigning releases the last remaining real handle. The promise was explicitly detached,
       // so this must neither abandon it nor report it: it runs fire-and-forget until it completes.
       promise = Promise<void>::Resolve();
-      REQUIRE(abandon_calls == 0);
       REQUIRE_FALSE(watcher.Done());
       REQUIRE(capture.entries.empty());
 
       REQUIRE((*resolve)());
       REQUIRE(watcher.Done());
-      REQUIRE(abandon_calls == 0);
+      REQUIRE(capture.entries.empty());
+   });
+}
+
+TEST_CASE(
+  "Detach on a cancellation-aware promise cancels it explicitly",
+  "[Promise][Diagnostics]"
+) {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [promise, resolve, reject] = Promise<void>::Create();
+      (void)resolve;
+
+      int  calls          = 0;
+      bool abandoned_flag = true;
+
+      promise.OnAbandon([&](bool abandoned) {
+         ++calls;
+         abandoned_flag = abandoned;
+         (*reject)(std::make_exception_ptr(TestError{"detached cancellation"}));
+      });
+
+      // No continuation consumes the promise: Detach() cancels it explicitly instead of leaving
+      // the underlying operation to acquire a resource nobody will release.
+      std::move(promise).Detach();
+
+      REQUIRE(calls == 1);
+      REQUIRE_FALSE(abandoned_flag);
       REQUIRE(capture.entries.empty());
    });
 }
