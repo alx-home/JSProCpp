@@ -656,7 +656,7 @@ private:
 
    /** @brief Forward the result of a promise-returning Then continuation to resolve/reject. */
    template <class T2>
-   static constexpr void ChainThenPromise(
+   static void ChainThenPromise(
      details::WPromise<T2>&&               promise,
      std::shared_ptr<promise::Resolve<T2>> resolve,
      std::shared_ptr<promise::Reject>      reject
@@ -731,7 +731,7 @@ private:
 
    /** @brief Handle a Catch continuation when the promise was rejected. */
    template <class T2, class EXCEPTION, class FUN, class... ARGS>
-   constexpr void CatchHandleException(
+   void CatchHandleException(
      FUN&                                                             func,
      std::shared_ptr<promise::Resolve<return_t<CatchReturn<T, FUN>>>> resolve,
      std::shared_ptr<promise::Reject> const&                          reject,
@@ -746,7 +746,7 @@ private:
 
    /** @brief Run a Catch continuation on a done promise, rejecting on unexpected exceptions. */
    template <class T2, class EXCEPTION, class FUN, class... ARGS>
-   constexpr void CatchExecute(
+   void CatchExecute(
      FUN&                                                             func,
      std::shared_ptr<promise::Resolve<return_t<CatchReturn<T, FUN>>>> resolve,
      std::shared_ptr<promise::Reject> const&                          reject,
@@ -756,7 +756,7 @@ private:
 
    /** @brief Apply a Finally continuation to the resolved value. */
    template <class FUN, class... VALUE>
-   static constexpr void FinallyApplyValue(
+   static void FinallyApplyValue(
      FUN&&                                func,
      std::shared_ptr<promise::Resolve<T>> resolve,
      std::shared_ptr<promise::Reject>     reject,
@@ -765,7 +765,7 @@ private:
 
    /** @brief Chain a promise-returning Finally continuation to the outer resolver. */
    template <class FUN, class... VALUE>
-   static constexpr void FinallyChainPromise(
+   static void FinallyChainPromise(
      FUN&&                                   func,
      std::shared_ptr<promise::Resolve<T>>    resolve,
      std::shared_ptr<promise::Reject> const& reject,
@@ -783,7 +783,7 @@ private:
 
    /** @brief Apply a Finally continuation to a rejection. */
    template <class FUN>
-   static constexpr void FinallyApplyException(
+   static void FinallyApplyException(
      FUN&&                                   func,
      std::shared_ptr<promise::Reject> const& reject,
      std::exception_ptr                      exception
@@ -791,7 +791,7 @@ private:
 
    /** @brief Register a Finally continuation on a pending promise. */
    template <class FUN>
-   constexpr void FinallyPending(
+   void FinallyPending(
      FUN&&                                func,
      std::shared_ptr<promise::Resolve<T>> resolve,
      std::shared_ptr<promise::Reject>     reject,
@@ -800,7 +800,7 @@ private:
 
    /** @brief Execute a registered Finally continuation. */
    template <class FUN>
-   constexpr void FinallyExecute(
+   void FinallyExecute(
      FUN&&                                func,
      std::shared_ptr<promise::Resolve<T>> resolve,
      std::shared_ptr<promise::Reject>     reject

@@ -625,7 +625,7 @@ Promise<T, WITH_RESOLVER>::ResolveThenPromise(FUN& func, ARGS&&... args) noexcep
 
 template <class T, bool WITH_RESOLVER>
 template <class T2>
-constexpr void
+void
 Promise<T, WITH_RESOLVER>::ChainThenPromise(
   details::WPromise<T2>&&               promise,
   std::shared_ptr<promise::Resolve<T2>> resolve,
@@ -977,7 +977,7 @@ Promise<T, WITH_RESOLVER>::CatchResolveValue(
 
 template <class T, bool WITH_RESOLVER>
 template <class T2, class EXCEPTION, class FUN, class... ARGS>
-constexpr void
+void
 Promise<T, WITH_RESOLVER>::CatchHandleException(
   FUN&                                                             func,
   std::shared_ptr<promise::Resolve<return_t<CatchReturn<T, FUN>>>> resolve,
@@ -1016,7 +1016,7 @@ Promise<T, WITH_RESOLVER>::CatchHandleValue(
 
 template <class T, bool WITH_RESOLVER>
 template <class T2, class EXCEPTION, class FUN, class... ARGS>
-constexpr void
+void
 Promise<T, WITH_RESOLVER>::CatchExecute(
   FUN&                                                             func,
   std::shared_ptr<promise::Resolve<return_t<CatchReturn<T, FUN>>>> resolve,
@@ -1127,7 +1127,7 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & noexcept(false) {
 
 template <class T, bool WITH_RESOLVER>
 template <class FUN, class... VALUE>
-constexpr void
+void
 Promise<T, WITH_RESOLVER>::FinallyApplyValue(
   FUN&&                                func,
   std::shared_ptr<promise::Resolve<T>> resolve,
@@ -1152,7 +1152,7 @@ Promise<T, WITH_RESOLVER>::FinallyApplyValue(
 
 template <class T, bool WITH_RESOLVER>
 template <class FUN, class... VALUE>
-constexpr void
+void
 Promise<T, WITH_RESOLVER>::FinallyChainPromise(
   FUN&&                                   func,
   std::shared_ptr<promise::Resolve<T>>    resolve,
@@ -1207,7 +1207,7 @@ Promise<T, WITH_RESOLVER>::FinallyInvokeFunction(
 
 template <class T, bool WITH_RESOLVER>
 template <class FUN>
-constexpr void
+void
 Promise<T, WITH_RESOLVER>::FinallyApplyException(
   FUN&&                                   func,
   std::shared_ptr<promise::Reject> const& reject,
@@ -1234,7 +1234,7 @@ Promise<T, WITH_RESOLVER>::FinallyApplyException(
 
 template <class T, bool WITH_RESOLVER>
 template <class FUN>
-constexpr void
+void
 Promise<T, WITH_RESOLVER>::FinallyPending(
   FUN&&                                func,
   std::shared_ptr<promise::Resolve<T>> resolve,
@@ -1254,7 +1254,7 @@ Promise<T, WITH_RESOLVER>::FinallyPending(
 
 template <class T, bool WITH_RESOLVER>
 template <class FUN>
-constexpr void
+void
 Promise<T, WITH_RESOLVER>::FinallyExecute(
   FUN&&                                func,
   std::shared_ptr<promise::Resolve<T>> resolve,
