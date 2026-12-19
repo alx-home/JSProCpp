@@ -173,6 +173,10 @@ public:
 
    /** @brief Acquires the mutex for the current coroutine.
     *
+    * A guard owns the lock at most once at a time and can only have one acquisition in flight:
+    * calling Lock() while this guard already owns the lock, or while a previous Lock() on the
+    * same guard is still queued, returns a rejected promise with `promise::Exception`.
+    *
     * @return A promise that resolves once the mutex is acquired. Dropping the last handle of this
     *         promise while the acquisition is still queued cancels the request and rejects the
     *         promise with `promise::Exception`.

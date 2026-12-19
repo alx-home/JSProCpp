@@ -96,6 +96,11 @@ public:
     *
     * @return A Promise<void> that resolves when Notify() is called or rejects if
     *          @ref Reject() or the destructor is called.
+    *
+    * @note Cancellation of the returned promise only covers the phase after Notify(), while the
+    *       lock reacquisition is queued. Dropping its last handle while it is still waiting for
+    *       Notify() blocks in the destructor until the CVPromise completes (Notify(), rejection
+    *       or destruction), exactly like dropping a pending `Wait()` promise.
     */
    [[nodiscard]] Promise<void> Wait(promise::LockGuard& lock) const;
 

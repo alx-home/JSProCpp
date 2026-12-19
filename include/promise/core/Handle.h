@@ -299,6 +299,10 @@ public:
    /**
     * @brief Detach the promise details from this handle.
     *
+    * The detached handle is relinquished: it is removed from the owning handle count. A pending
+    * promise is marked detached and keeps itself alive (self_owned_) until it completes; a
+    * detached promise is never abandoned, even when no other handle remains.
+    *
     * @param self Shared ownership of the promise details.
     *
     * @return Reference to promise details.
@@ -306,6 +310,13 @@ public:
    details::Promise<T, WITH_RESOLVER>& Detach(
      std::shared_ptr<details::Promise<T, WITH_RESOLVER>>&& self
    ) &&;
+
+   /**
+    * @brief Whether this promise was detached as fire-and-forget.
+    *
+    * @return True once Detach() handed ownership of a pending promise to its own state.
+    */
+   [[nodiscard]] bool IsDetached() noexcept;
 
    /** @brief Type-erased detach hook used by VPromise. */
    void VDetach() && override;

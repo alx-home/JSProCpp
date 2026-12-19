@@ -322,7 +322,15 @@ Promise<T, WITH_RESOLVER>::Abandon() noexcept {
    bool                                never_awaited = false;
 
    {
-      std::scoped_lock lock{this->mutex_};
+      std::unique_lock lock{this->mutex_};
+
+      // A concurrent resolve/reject may have completed the promise between the last-handle
+      // release and this call: re-check under the lock so the abandon handler is not invoked on
+      // an already completed promise.
+      if (this->resolver_ && this->IsDone(lock)) {
+         return;
+      }
+
       this->abandoned_ = true;
       handler          = std::move(abandon_handler_);
 
@@ -362,18 +370,23 @@ Promise<T, WITH_RESOLVER>::RequestCancel() noexcept {
          return;
       }
 
-      handler          = std::move(abandon_handler_);
+      handler = std::move(abandon_handler_);
+      if (!handler) {
+         // Nothing can cancel the underlying operation: Cancel() is a no-op when no handler is
+         // registered. In particular do not mark the promise as cancellation-aware, so a later
+         // dropped handle still behaves as if Cancel() had never been called.
+         return;
+      }
+
       this->abandoned_ = true;
       this->cancel_requested_.store(true);
    }
 
    this->cv_.notify_all();
 
-   if (handler) {
-      try {
-         handler(false);
-      } catch (...) {
-      }
+   try {
+      handler(false);
+   } catch (...) {
    }
 }
 

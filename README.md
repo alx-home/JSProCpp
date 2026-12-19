@@ -529,9 +529,18 @@ should call `Detach()` explicitly.
 Cancellation-aware promises (for example `Mutex::Lock()` or `LockGuard::Lock()`) register an
 `OnAbandon` handler. The handler receives `true` when the last handle was dropped while the promise
 was pending and `false` when `Promise::Cancel()` requested cancellation explicitly. The handler
-must ensure the promise completes (typically by rejecting it), because the dropping destructor
-waits for completion after the handler returns. Dropping a cancellation-aware handle is a supported
-cancellation and does not emit the dropped-promise diagnostic.
+is not invoked if the promise completed concurrently with the drop, and `Promise::Cancel()` without
+a registered handler is a no-op (it leaves the promise untouched and does not mark it as
+cancellation-aware). The handler must ensure the promise completes (typically by rejecting it),
+because the dropping destructor waits for completion after the handler returns. Dropping a
+cancellation-aware handle is a supported cancellation and does not emit the dropped-promise
+diagnostic.
+
+`Detach()` relinquishes the detached handle: it stops counting as an owning handle. A pending
+detached promise keeps itself alive until it completes and is exempt from abandonment, so
+dropping any remaining copies of the handle afterwards neither cancels nor reports the promise.
+The same rule applies to the internal detach used when a handle is consumed by an rvalue chain
+(`std::move(p).Then(...)`, `Catch`, `Finally`, `Race`).
 
 If a function returns a promise handle (not a coroutine), simply return `Promise<T>`: wrapper
 functions and coroutine functions share the same generic return type. `MakePromise` accepts both
@@ -851,6 +860,9 @@ Notes:
 - `OwnsLock()` indicates whether the guard currently owns the lock.
 - `LockGuard` destructor releases the lock automatically if still owned.
 - Multiple waiters are serialized: only one guard owns the lock at a time.
+- A guard can only have one acquisition in flight: calling `Lock()` while the same guard already
+  owns the lock, or while a previous `Lock()` on that guard is still queued, returns a rejected
+  promise with `promise::Exception` instead of queueing a second acquisition.
 - `LockGuard` keeps its ownership state in a shared block referenced by its pending acquisitions,
   so destroying the guard while a `Lock()` is still queued is safe: if the lock is acquired later,
   it is released again immediately instead of staying held by a destroyed guard. The lock itself
@@ -874,7 +886,9 @@ Notes:
   ("Mutex destroyed").
 - `Promise::Cancel()` lets a wrapper explicitly request cancellation of an inner pending promise
   (used by `LockGuard` and `CVPromise` forwarding). It invokes the `OnAbandon` handler with
-  `abandoned == false` and does nothing if the promise already completed.
+  `abandoned == false`; it does nothing if the promise already completed or if no `OnAbandon`
+  handler is registered (without a handler the promise is left untouched and a later dropped
+  handle is still diagnosed as usual).
 
 ## `CVPromise` for async notification
 
@@ -933,6 +947,10 @@ Notes:
   dies while the reacquisition is still queued, the acquired lock is released again immediately.
 - Dropping the last handle of the promise returned by `Wait(lock)` while waiting for the lock
   reacquisition cancels that queued reacquisition.
+- Cancellation of `Wait(lock)` only covers the reacquisition phase, after `Notify()`. While the
+  returned promise is still waiting for `Notify()`, dropping its last handle blocks in the
+  destructor until the `CVPromise` completes (`Notify()`, rejection or destruction), exactly
+  like dropping a pending `Wait()` promise.
 - `Notify()` resolves all current waiters (one-shot signal).
 - Destroying or rejecting a `CVPromise` rejects outstanding waiters with `CVPromise::End`.
 
@@ -1241,6 +1259,11 @@ Warnings:
 
 - Once detached, you cannot `co_await`, `Then`, or inspect the promise state anymore.
 - Use `Detach()` only when you are sure errors can be ignored or handled internally.
+- `Detach()` relinquishes the detached handle: it stops counting as an owning handle. A pending
+  detached promise keeps itself alive until completion and is exempt from abandonment, so
+  dropping any remaining copies of the handle afterwards neither cancels nor reports it. This
+  also applies to the source handle consumed by an rvalue chain (`std::move(p).Then(...)`,
+  `Catch`, `Finally`, `Race`).
 
 ## Diagnostics
 

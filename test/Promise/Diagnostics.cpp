@@ -233,3 +233,102 @@ TEST_CASE("OnAbandon handler exceptions are contained", "[Promise][Diagnostics]"
       REQUIRE(capture.entries.empty());
    });
 }
+
+TEST_CASE("Detach on a copy exempts the promise from abandonment", "[Promise][Diagnostics]") {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [promise, resolve, reject] = Promise<void>::Create();
+      (void)reject;
+      auto watcher = promise.Watch();
+
+      int abandon_calls = 0;
+      promise.OnAbandon([&](bool) {
+         ++abandon_calls;
+         (*resolve)();
+      });
+
+      auto copy = promise;
+      std::move(copy).Detach();
+      REQUIRE(abandon_calls == 0);
+
+      // Reassigning releases the last remaining real handle. The promise was explicitly detached,
+      // so this must neither abandon it nor report it: it runs fire-and-forget until it completes.
+      promise = Promise<void>::Resolve();
+      REQUIRE(abandon_calls == 0);
+      REQUIRE_FALSE(watcher.Done());
+      REQUIRE(capture.entries.empty());
+
+      REQUIRE((*resolve)());
+      REQUIRE(watcher.Done());
+      REQUIRE(abandon_calls == 0);
+      REQUIRE(capture.entries.empty());
+   });
+}
+
+TEST_CASE(
+  "Rvalue Then consumes the source handle without abandoning it",
+  "[Promise][Diagnostics]"
+) {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [source, resolve, reject] = Promise<int>::Create();
+      (void)reject;
+
+      int abandon_calls = 0;
+      source.OnAbandon([&](bool) {
+         ++abandon_calls;
+         (*resolve)(0);
+      });
+
+      auto extra = source;
+
+      auto chained = std::move(source).Then([](int value) {
+         return value + 1;
+      });
+
+      // `source` was consumed by the rvalue chain (detached): dropping the remaining copy is not
+      // an abandonment and the continuation must still receive the resolved value.
+      extra = Promise<int>::Resolve(0);
+      REQUIRE(abandon_calls == 0);
+      REQUIRE_FALSE(chained.Done());
+
+      REQUIRE((*resolve)(41));
+      chained.WaitDone();
+      REQUIRE(chained.Resolved());
+      REQUIRE(chained.Value() == 42);
+      REQUIRE(abandon_calls == 0);
+      REQUIRE(capture.entries.empty());
+   });
+}
+
+TEST_CASE("Cancel without an abandon handler is a no-op", "[Promise][Diagnostics]") {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [promise, resolve, reject] = Promise<void>::Create();
+      (void)resolve;
+
+      // No OnAbandon handler is registered: Cancel() must not complete the promise nor mark it as
+      // cancellation-aware.
+      promise.Cancel();
+      REQUIRE_FALSE(promise.Done());
+
+      std::thread resolver([&] {
+         std::this_thread::sleep_for(10ms);
+         (*reject)(std::make_exception_ptr(TestError{"rejected after cancel"}));
+      });
+
+      {
+         // Dropping the last handle still reports the never-awaited promise.
+         auto dropped = std::move(promise);
+      }
+
+      resolver.join();
+
+      REQUIRE_FALSE(capture.entries.empty());
+      REQUIRE(capture.entries.back().first == promise::LogLevel::ERR);
+      REQUIRE(capture.entries.back().second.find("never been awaited") != std::string::npos);
+   });
+}

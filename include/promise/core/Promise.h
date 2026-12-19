@@ -233,9 +233,10 @@ private:
     * handle it meant to keep, or forgot `Detach()` for a fire-and-forget chain. The default sink
     * asserts on error-level messages.
     *
-    * A registered abandon handler is invoked with `abandoned == true` before this returns. The
-    * handler must complete the promise (typically by rejecting it); the destructor waits for
-    * completion afterwards.
+    * If the promise is still pending, a registered abandon handler is invoked with
+    * `abandoned == true` before this returns. The handler must complete the promise (typically by
+    * rejecting it); the destructor waits for completion afterwards. If the promise completed
+    * concurrently (or was detached), this is a no-op and the handler is not invoked.
     */
    void Abandon() noexcept;
 
@@ -243,8 +244,9 @@ private:
     * @brief Explicitly request cancellation of a pending promise.
     *
     * Invokes the registered abandon handler with `abandoned == false` if the promise is not done.
-    * Used by wrappers that forward cancellation from an outer promise to an inner operation. If
-    * the operation already completed, this is a no-op. Does not wait for completion.
+    * Used by wrappers that forward cancellation from an outer promise to an inner operation.
+    * If the operation already completed, or if no abandon handler is registered, this is a no-op
+    * (the promise is not marked as cancellation-aware). Does not wait for completion.
     */
    void RequestCancel() noexcept;
 

@@ -74,6 +74,13 @@ WPromise<T>::ReleaseDetails(Details& details) noexcept {
            return;  // Other handles still own this promise: not an abandonment.
         }
 
+        if (core->IsDetached()) {
+           // An explicit Detach() relinquished ownership of this promise: it runs fire-and-forget
+           // and keeps itself alive until completion. Dropping remaining handles must not cancel
+           // it or report it as abandoned.
+           return;
+        }
+
         if (core->IsDone()) {
            return;
         }

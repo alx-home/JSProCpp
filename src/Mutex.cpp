@@ -109,8 +109,9 @@ private:
  * not assume weaker ordering.
  */
 struct LockGuardState : std::enable_shared_from_this<LockGuardState> {
-   static constexpr std::uint32_t ALIVE = 1;
-   static constexpr std::uint32_t OWNED = 2;
+   static constexpr std::uint32_t ALIVE   = 1;
+   static constexpr std::uint32_t OWNED   = 2;
+   static constexpr std::uint32_t PENDING = 4;
 
    Mutex*                      mutex_{nullptr};
    std::shared_ptr<MutexState> mutex_state_{};
@@ -135,8 +136,11 @@ struct LockGuardState : std::enable_shared_from_this<LockGuardState> {
    /** @brief Called by the LockGuard destructor: marks the guard gone and releases if owned. */
    void OnGuardDestroyed() noexcept;
 
-   /** @brief Claim ownership after acquisition; fails if the guard was already destroyed. */
+   /** @brief Claim ownership after acquisition; clears PENDING and fails if already destroyed. */
    [[nodiscard]] bool TryMarkOwned() noexcept;
+
+   /** @brief Clear the pending-acquisition claim after a failed/cancelled acquisition. */
+   void ClearPending() noexcept;
 
    /** @brief Release the underlying mutex using the custom callback or the shared state. */
    void ReleaseMutex() noexcept;
@@ -467,10 +471,18 @@ LockGuardState::TryMarkOwned() noexcept {
          return false;
       }
 
-      if (flags_.compare_exchange_weak(flags, flags | OWNED)) {
+      // Ownership grant and pending-claim release are a single atomic transition so no stale
+      // cleanup can clear the PENDING bit of a later acquisition.
+      auto const next = (flags & ~PENDING) | OWNED;
+      if (flags_.compare_exchange_weak(flags, next)) {
          return true;
       }
    }
+}
+
+void
+LockGuardState::ClearPending() noexcept {
+   flags_.fetch_and(~PENDING);
 }
 
 void
@@ -506,7 +518,7 @@ void
 LockGuardState::OnGuardDestroyed() noexcept {
    auto flags = flags_.load();
    for (;;) {
-      auto const next = flags & ~(ALIVE | OWNED);
+      auto const next = flags & ~(ALIVE | OWNED | PENDING);
       if (flags_.compare_exchange_weak(flags, next)) {
          if ((flags & OWNED) != 0) {
             ReleaseMutex();
@@ -519,36 +531,64 @@ LockGuardState::OnGuardDestroyed() noexcept {
 
 Promise<void>
 LockGuardState::Lock() {
-   auto const flags = flags_.load();
-   if ((flags & ALIVE) == 0) {
-      return Promise<void>::Reject<Exception>("LockGuard is no longer alive");
-   }
-
-   if ((flags & OWNED) != 0) {
-      return Promise<void>::Reject<Exception>("LockGuard already owns the lock");
-   }
-
-   auto self  = shared_from_this();
-   auto inner = std::make_shared<Promise<void>>(mutex_state_->Lock());
-
-   auto result = (*inner).Then([self]() {
-      if (!self->TryMarkOwned()) {
-         // The guard was destroyed while the acquisition was in flight: nobody is left to unlock,
-         // so release the lock again immediately.
-         self->ReleaseMutex();
+   // Atomically claim the single pending acquisition slot: a guard can only have one Lock()
+   // waiting at a time. A second call while the first is still queued (or once the lock is
+   // owned) is rejected instead of queueing another acquisition that would silently re-own the
+   // lock later.
+   auto flags = flags_.load();
+   for (;;) {
+      if ((flags & ALIVE) == 0) {
+         return Promise<void>::Reject<Exception>("LockGuard is no longer alive");
       }
-   });
 
+      if ((flags & OWNED) != 0) {
+         return Promise<void>::Reject<Exception>("LockGuard already owns the lock");
+      }
+
+      if ((flags & PENDING) != 0) {
+         return Promise<void>::Reject<Exception>(
+           "LockGuard already has a pending lock acquisition"
+         );
+      }
+
+      if (flags_.compare_exchange_weak(flags, flags | PENDING)) {
+         break;
+      }
+   }
+
+   auto self = shared_from_this();
    try {
-      result.OnAbandon([inner](bool) noexcept {
-         inner->Cancel();
+      auto inner = std::make_shared<Promise<void>>(mutex_state_->Lock());
+
+      auto chained = (*inner).Then([self]() {
+         if (!self->TryMarkOwned()) {
+            // The guard was destroyed while the acquisition was in flight: nobody is left to
+            // unlock, so release the lock again immediately.
+            self->ReleaseMutex();
+         }
       });
+
+      // On rejection (cancel while queued, mutex destroyed) the acquisition never owned the
+      // lock: release the pending claim and preserve the rejection for the caller.
+      auto result = std::move(chained).Catch([self](std::exception_ptr exception) {
+         self->ClearPending();
+         std::rethrow_exception(exception);
+      });
+
+      try {
+         result.OnAbandon([inner](bool) noexcept {
+            inner->Cancel();
+         });
+      } catch (...) {
+         inner->Cancel();
+         throw;
+      }
+
+      return result;
    } catch (...) {
-      inner->Cancel();
+      self->ClearPending();
       throw;
    }
-
-   return result;
 }
 
 }  // namespace promise::detail

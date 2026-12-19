@@ -1183,3 +1183,144 @@ TEST_CASE(
       }
    });
 }
+
+TEST_CASE(
+  "A second Lock on the same LockGuard is rejected while the first is pending",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      promise::LockGuard waiter{mutex};
+      auto               first = waiter.Lock();
+      REQUIRE_FALSE(first.Done());
+
+      auto second = waiter.Lock();
+      second.WaitDone();
+      REQUIRE(second.Done());
+      REQUIRE(second.Rejected());
+      RequireException<promise::Exception>(second.Exception());
+      REQUIRE_FALSE(waiter.OwnsLock());
+
+      owner.Unlock();
+      first.WaitDone();
+      REQUIRE(first.Done());
+      REQUIRE(first.Resolved());
+      REQUIRE(waiter.OwnsLock());
+      REQUIRE(mutex.OwnsLock());
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+      REQUIRE_FALSE(waiter.OwnsLock());
+
+      // Once the pending acquisition settled, the guard can be used again.
+      auto third = waiter.Lock();
+      third.WaitDone();
+      REQUIRE(third.Done());
+      REQUIRE(third.Resolved());
+      REQUIRE(waiter.OwnsLock());
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "A rejected duplicate LockGuard::Lock does not reacquire after Unlock",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      promise::LockGuard waiter{mutex};
+      auto               first     = waiter.Lock();
+      auto               duplicate = waiter.Lock();
+      REQUIRE(duplicate.Done());
+      REQUIRE(duplicate.Rejected());
+
+      owner.Unlock();
+      first.WaitDone();
+      REQUIRE(first.Resolved());
+      REQUIRE(waiter.OwnsLock());
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+      REQUIRE_FALSE(waiter.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "LockGuard pending claim is cleared when its acquisition is cancelled",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      promise::LockGuard waiter{mutex};
+      {
+         auto pending = waiter.Lock();
+         REQUIRE_FALSE(pending.Done());
+      }
+
+      REQUIRE_FALSE(waiter.OwnsLock());
+
+      // The cancelled acquisition released its pending claim: a new Lock can be queued.
+      auto again = waiter.Lock();
+      REQUIRE_FALSE(again.Done());
+
+      owner.Unlock();
+      again.WaitDone();
+      REQUIRE(again.Done());
+      REQUIRE(again.Resolved());
+      REQUIRE(waiter.OwnsLock());
+      REQUIRE(mutex.OwnsLock());
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Cancelling a pending LockGuard::Lock rejects with promise::Exception and clears the claim",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      promise::LockGuard waiter{mutex};
+      auto               pending = waiter.Lock();
+      REQUIRE_FALSE(pending.Done());
+
+      pending.Cancel();
+      pending.WaitDone();
+      REQUIRE(pending.Done());
+      REQUIRE(pending.Rejected());
+      RequireException<promise::Exception>(pending.Exception());
+      REQUIRE_FALSE(waiter.OwnsLock());
+
+      // The cancelled acquisition released its pending claim.
+      auto again = waiter.Lock();
+      REQUIRE_FALSE(again.Done());
+
+      owner.Unlock();
+      again.WaitDone();
+      REQUIRE(again.Done());
+      REQUIRE(again.Resolved());
+      REQUIRE(waiter.OwnsLock());
+      REQUIRE(mutex.OwnsLock());
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}

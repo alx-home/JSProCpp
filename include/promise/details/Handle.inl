@@ -351,6 +351,11 @@ Handle<T, WITH_RESOLVER>::OnResolved(this SELF&& self, std::unique_lock<std::sha
 /**
  * @brief Detach the promise details from this handle.
  *
+ * The detached handle is relinquished: it is removed from the owning handle count. A pending
+ * promise is marked detached under the same lock and keeps itself alive through self_owned_
+ * until it completes. A detached promise is never abandoned: dropping the remaining real handles
+ * sees `detached_` and returns without cancelling or reporting.
+ *
  * @param self Shared ownership of the promise details.
  *
  * @return Reference to promise details.
@@ -360,19 +365,30 @@ details::Promise<T, WITH_RESOLVER>&
 Handle<T, WITH_RESOLVER>::Detach(std::shared_ptr<details::Promise<T, WITH_RESOLVER>>&& self) && {
    assert(self);
    std::unique_lock lock{self->mutex_};
-   // assert(!self->self_owned_); @TODO implement a refcount to detach only when
-   // no more references to the promise details exist
+
+   auto& result = *self;
+   // This handle stops being an owning handle. The lock is held across the decrement and the
+   // detached_ flag update so a concurrent last-handle drop that observes a zero count in
+   // ReleaseDetails either sees detached_ == true or is ordered after this handle's decrement.
+   (void)result.RemoveHandle();
 
    if (!IsDone(lock)) {
-      auto& result       = *self;
       result.self_owned_ = std::move(self);
       result.detached_   = true;
       result.cv_.notify_all();
-
-      return result;
    }
 
-   return *self;
+   return result;
+}
+
+/**
+ * @brief Whether this promise was detached as fire-and-forget.
+ */
+template <class T, bool WITH_RESOLVER>
+[[nodiscard]] bool
+Handle<T, WITH_RESOLVER>::IsDetached() noexcept {
+   std::shared_lock lock{mutex_};
+   return detached_;
 }
 
 template <class T, bool WITH_RESOLVER>
