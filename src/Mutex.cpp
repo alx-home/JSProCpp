@@ -124,7 +124,7 @@ LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) {
  * lock. After the move, the source LockGuard will no longer own any lock.
  */
 LockGuard::LockGuard(LockGuard&& right) noexcept
-   : own_lock_(right.own_lock_)
+   : own_lock_(right.own_lock_.load())
    , mutex_(right.mutex_)
    , unlock_(std::move(right.unlock_)) {
    right.own_lock_ = false;
@@ -152,7 +152,7 @@ LockGuard::operator=(LockGuard&& right) noexcept {
          }
       }
 
-      own_lock_       = right.own_lock_;
+      own_lock_       = right.own_lock_.load();
       mutex_          = right.mutex_;
       unlock_         = std::move(right.unlock_);
       right.own_lock_ = false;
@@ -210,8 +210,12 @@ WPromise<void>
 LockGuard::Lock() {
    assert(mutex_);
    assert(!own_lock_);
-   own_lock_ = true;
-   return mutex_->Lock();
+   return [this]() -> Promise<void> {
+      co_await mutex_->Lock();
+
+      [[maybe_unused]] bool was_owned = own_lock_.exchange(true);
+      assert(!was_owned && "LockGuard already owns the lock");
+   };
 }
 
 }  // namespace promise

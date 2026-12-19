@@ -30,6 +30,34 @@ TEST_CASE("Mutex lock acquisition is serialized", "[Synchronization][Mutex]") {
    });
 }
 
+TEST_CASE(
+  "LockGuard reports ownership only once the lock is acquired",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      owner_lock.WaitDone();
+      REQUIRE(owner.OwnsLock());
+
+      promise::LockGuard waiter{mutex};
+      auto               waiter_lock = waiter.Lock();
+      REQUIRE_FALSE(waiter_lock.Done());
+      REQUIRE_FALSE(waiter.OwnsLock());
+
+      owner.Unlock();
+
+      waiter_lock.WaitDone();
+      REQUIRE(waiter_lock.Done());
+      REQUIRE(waiter.OwnsLock());
+      REQUIRE(mutex.OwnsLock());
+
+      waiter.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
 TEST_CASE("Mutex operator* acquires and queues waiters", "[Synchronization][Mutex]") {
    RunWithTimeout(2s, [] {
       promise::Mutex mutex;

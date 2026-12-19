@@ -144,7 +144,10 @@ public:
 private:
    Promise            promise_{std::weak_ptr<details::Promise<T, false>>{}};
    std::exception_ptr exception_{};
-   std::atomic<bool>  resolved_{false};
+   /** @brief Set once a resolve/reject attempt has claimed the resolver. */
+   std::atomic<bool> resolving_{false};
+   /** @brief Set once the value or exception has been stored; lock-free completion state. */
+   std::atomic<bool> resolved_{false};
 
    friend class details::Promise<T, true>;
    friend class promise::Handle<T, true>;

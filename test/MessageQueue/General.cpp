@@ -4,33 +4,17 @@
 
 namespace {
 
-struct MessageQueue {
-   explicit MessageQueue(bool running = true)
-      : running_(running) {}
-
-   template <class F>
-   bool Ensure(F&& callback) {
-      if (!running_) {
-         return false;
-      }
-
-      std::forward<F>(callback)();
-      return true;
-   }
-
-   bool running_{true};
-};
-
-struct ObjectOk : MessageQueue {
-   ObjectOk()
-      : MessageQueue(true) {}
+struct ObjectOk : promise::MessageQueue {
+   using promise::MessageQueue::MessageQueue;
 
    int value_{0};
 };
 
-struct ObjectStopped : MessageQueue {
-   ObjectStopped()
-      : MessageQueue(false) {}
+struct ObjectStopped : promise::MessageQueue {
+   explicit ObjectStopped(std::string_view name)
+      : promise::MessageQueue(name) {
+      Stop();
+   }
 
    int value_{0};
 };
@@ -41,25 +25,34 @@ TEST_CASE("MessageQueue dispatch runs work and resolves on queue thread", "[Mess
    promise::MessageQueue queue{"promise-test"};
    std::atomic<bool>     ran_on_queue_thread{false};
 
+   // Catch2 assertions are not thread-safe: the coroutine resumes on the queue thread, so record
+   // the observations and assert from the test thread once the flow has completed.
+   std::atomic<bool> dispatched_done{false};
+   std::atomic<bool> dispatched_resolved{false};
+   std::atomic<int>  awaited_value{0};
+   std::atomic<int>  stored_value{0};
+
    auto flow = WPromise{[&]() -> Promise<void> {
       auto dispatched = queue.Dispatch([&queue, &ran_on_queue_thread]() {
          ran_on_queue_thread.store(std::this_thread::get_id() == queue.ThreadId());
          return 42;
       });
 
-      auto value = co_await dispatched;
-
-      REQUIRE(dispatched.Done());
-      REQUIRE(dispatched.Resolved());
-      REQUIRE(value == 42);
-      REQUIRE(dispatched.Value() == 42);
-      REQUIRE(ran_on_queue_thread.load());
+      awaited_value.store(co_await dispatched);
+      dispatched_done.store(dispatched.Done());
+      dispatched_resolved.store(dispatched.Resolved());
+      stored_value.store(dispatched.Value());
 
       co_return;
    }};
 
    flow.WaitDone();
    REQUIRE(flow.Resolved());
+   REQUIRE(dispatched_done.load());
+   REQUIRE(dispatched_resolved.load());
+   REQUIRE(awaited_value.load() == 42);
+   REQUIRE(stored_value.load() == 42);
+   REQUIRE(ran_on_queue_thread.load());
    queue.Stop();
 }
 
@@ -102,13 +95,14 @@ TEST_CASE(
   "MessageQueueProxy non-void operator resolves and rejects as expected",
   "[MessageQueue]"
 ) {
-   utils::queue::Proxy<ObjectOk> proxy_ok;
+   utils::queue::Proxy<ObjectOk> proxy_ok{"proxy-ok"};
 
    auto resolved = proxy_ok(std::function<int(ObjectOk&)>{[](ObjectOk& object) {
       object.value_ = 21;
       return object.value_ * 2;
    }});
 
+   resolved.WaitDone();
    REQUIRE(resolved.Resolved());
    REQUIRE(resolved.Value() == 42);
 
@@ -116,14 +110,16 @@ TEST_CASE(
       throw TestError("proxy callback failure");
    }});
 
+   rejected_from_throw.WaitDone();
    REQUIRE(rejected_from_throw.Rejected());
    RequireException<TestError>(rejected_from_throw.Exception());
 
-   utils::queue::Proxy<ObjectStopped> proxy_stopped;
+   utils::queue::Proxy<ObjectStopped> proxy_stopped{"proxy-stopped"};
    auto                               rejected_from_dispatch =
      proxy_stopped(std::function<int(ObjectStopped&)>{[](ObjectStopped&) {
         return 1;
      }});
 
+   rejected_from_dispatch.WaitDone();
    REQUIRE(rejected_from_dispatch.Rejected());
 }

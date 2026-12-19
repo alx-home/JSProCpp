@@ -42,27 +42,9 @@ template <class T>
    requires(!std::is_void_v<T>)
 WPromise<T>
 Proxy<OBJECT, OBJECT_PUBLIC>::operator()(std::function<T(OBJECT_PUBLIC&)>&& callback) {
-   return MakePromise(
-     [this, callback = std::move(callback)](
-       Resolve<T> const& resolve, Reject const& reject
-     ) mutable -> Promise<T, true> {
-        if (
-          details_.MessageQueue::Ensure(
-            [this, callback = std::move(callback), &resolve, &reject] constexpr mutable {
-               try {
-                  resolve(callback(details_));
-               } catch (...) {
-                  reject(std::current_exception());
-               }
-            }
-          )
-        ) {
-
-        } else {
-           MakeReject<std::runtime_error>(reject, "Queue is not running");
-        }
-
-        co_return;
+   return details_.MessageQueue::Ensure(
+     [this, callback = std::move(callback)]() mutable -> T {
+        return callback(details_);
      }
    );
 }

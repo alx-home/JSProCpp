@@ -67,13 +67,7 @@ StatePromise::StatePromise(
  *
  * This unblocks waiters by transitioning internal promises to their done state.
  */
-StatePromise::~StatePromise() {
-   assert(ready_resolve_);
-   assert(done_resolve_);
-
-   (*ready_resolve_)();
-   (*done_resolve_)();
-}
+StatePromise::~StatePromise() { Done(); }
 
 /** @brief Get the promise resolved when Ready() is called.
  *
@@ -146,6 +140,7 @@ StatePromise::Done() {
    (*done_resolve_)();
 
    if (!ready_was_done) {
+      assert(ready_resolve_);
       (*ready_resolve_)();
    }
 }

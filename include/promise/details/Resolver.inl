@@ -32,6 +32,7 @@ SOFTWARE.
 #include <exception>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <utility>
 
 namespace promise {
@@ -66,11 +67,11 @@ constexpr std::
 template <class T>
 [[nodiscard]] bool
 Resolver<T>::Done() const {
-   if constexpr (std::is_void_v<T>) {
-      return this->value_is_set_;
-   } else {
-      return this->value_ != nullptr;
-   }
+   // Lock-free on purpose: Done() is called from inside Resolve()/Reject() while that call already
+   // holds the promise mutex, and from other threads through Resolve<T>::operator bool() without
+   // needing a live promise. Locking here would deadlock the first case and assert/dangle in the
+   // second.
+   return resolved_.load(std::memory_order_acquire);
 }
 
 /**
@@ -85,21 +86,36 @@ bool
 Resolver<T>::Resolve(TT&& value) {
    return std::visit(
      [&](auto&& promise_) {
-        if (!resolved_.exchange(true)) {
-           auto const promise = promise_.lock();
-           assert(promise);
-           std::unique_lock lock{promise->mutex_};
-
-           assert(!Done());
-           assert(!exception_);
-           ResolverValue<T>::value_ = std::make_unique<T>(std::forward<TT>(value));
-
-           assert(promise);
-           promise->OnResolved(lock);
-           return true;
+        if (resolving_.exchange(true)) {
+           return false;
         }
 
-        return false;
+        auto const promise = promise_.lock();
+        if (!promise) {
+           resolving_.store(false);
+           return false;
+        }
+
+        try {
+           std::unique_lock lock{promise->mutex_};
+
+           assert(!resolved_.load());
+           assert(!exception_);
+           ResolverValue<T>::value_ = std::make_unique<T>(std::forward<TT>(value));
+           resolved_.store(true);
+
+           promise->OnResolved(lock);
+           return true;
+        } catch (...) {
+           // If constructing or storing the value failed, release the claim so the promise can
+           // still be resolved later or rejected instead of becoming permanently pending. Once
+           // `resolved_` is published the state is terminal and must not be rolled back.
+           if (!resolved_.load()) {
+              resolving_.store(false);
+           }
+
+           throw;
+        }
      },
      promise_
    );
@@ -116,21 +132,26 @@ bool
 Resolver<T>::Resolve() {
    return std::visit(
      [&](auto&& promise_) {
-        if (!resolved_.exchange(true)) {
-           auto const promise = promise_.lock();
-           assert(promise);
-           std::unique_lock lock{promise->mutex_};
-
-           assert(!ResolverValue<T>::value_is_set_);
-           assert(!exception_);
-           ResolverValue<T>::value_is_set_ = true;
-
-           assert(promise);
-           promise->OnResolved(lock);
-           return true;
+        if (resolving_.exchange(true)) {
+           return false;
         }
 
-        return false;
+        auto const promise = promise_.lock();
+        if (!promise) {
+           resolving_.store(false);
+           return false;
+        }
+
+        std::unique_lock lock{promise->mutex_};
+
+        assert(!resolved_.load());
+        assert(!ResolverValue<T>::value_is_set_);
+        assert(!exception_);
+        ResolverValue<T>::value_is_set_ = true;
+        resolved_.store(true);
+
+        promise->OnResolved(lock);
+        return true;
      },
      promise_
    );
@@ -159,21 +180,25 @@ bool
 Resolver<T>::Reject(std::exception_ptr exception) {
    return std::visit(
      [&](auto&& promise_) {
-        if (!resolved_.exchange(true)) {
-           auto const promise = promise_.lock();
-           assert(promise);
-           std::unique_lock lock{promise->mutex_};
-
-           assert(!Done());
-           assert(!exception_);
-           exception_ = std::move(exception);
-
-           assert(promise);
-           promise->OnResolved(lock);
-           return true;
+        if (resolving_.exchange(true)) {
+           return false;
         }
 
-        return false;
+        auto const promise = promise_.lock();
+        if (!promise) {
+           resolving_.store(false);
+           return false;
+        }
+
+        std::unique_lock lock{promise->mutex_};
+
+        assert(!resolved_.load());
+        assert(!exception_);
+        exception_ = std::move(exception);
+        resolved_.store(true);
+
+        promise->OnResolved(lock);
+        return true;
      },
      promise_
    );

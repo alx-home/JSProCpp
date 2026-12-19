@@ -209,7 +209,8 @@ struct Test {
       auto [resolver, resolve, reject] = promise::Resolver<T>::Create();
 
       if constexpr (!WITH_RESOLVER) {
-         resolver->resolved_ = true;
+         resolver->resolving_ = true;
+         resolver->resolved_  = true;
          if constexpr (std::is_void_v<T>) {
             resolver->value_is_set_ = true;
          } else {
@@ -236,6 +237,7 @@ struct Test {
    template <class T, bool WITH_RESOLVER>
    static std::shared_ptr<promise::details::Promise<T, WITH_RESOLVER>> CreatePending() {
       auto promise                   = Create<T, WITH_RESOLVER>();
+      promise->resolver_->resolving_ = false;
       promise->resolver_->resolved_  = false;
       promise->resolver_->exception_ = nullptr;
 

@@ -174,7 +174,7 @@ public:
 
 private:
    /** @brief Indicates whether the LockGuard currently owns the lock. */
-   bool own_lock_{false};
+   std::atomic<bool> own_lock_{false};
    /** @brief Pointer to the associated Mutex. */
    Mutex* mutex_;
 

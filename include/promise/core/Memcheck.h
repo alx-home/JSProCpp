@@ -70,8 +70,11 @@ extern std::atomic<MemcheckRegistry*> active_registry;
  * registry that owns it is destroyed.
  */
 struct Refcount {
+   /** @brief Registry this instance registered with, or null when tracking was inactive. */
+   details::MemcheckRegistry* registry_{nullptr};
+
 #   ifdef JSPROCPP_MEMCHECK_FULL
-   VPromise* ptr_;
+   VPromise* ptr_{nullptr};
 #   endif
 
    /**

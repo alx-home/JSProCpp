@@ -352,6 +352,8 @@ protected:
 
    /** @brief Set once no external handle can await this promise anymore. */
    std::atomic<bool> abandoned_{false};
+   /** @brief Set once this promise was detached as fire-and-forget. */
+   bool detached_{false};
 
 public:
    /** @brief Promise implementation interface. */

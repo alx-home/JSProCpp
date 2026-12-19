@@ -47,13 +47,16 @@ std::atomic<MemcheckRegistry*> active_registry{nullptr};
  */
 Refcount::Refcount([[maybe_unused]] VPromise* ptr) {
    if (details::MemcheckRegistry* const registry = details::active_registry.load()) {
-      ++registry->counter_;
-
 #   ifdef JSPROCPP_MEMCHECK_FULL
-      std::scoped_lock lock{registry->mutex_};
-      registry->ptrs_.emplace(ptr);
+      {
+         std::scoped_lock lock{registry->mutex_};
+         registry->ptrs_.emplace(ptr);
+      }
       ptr_ = ptr;
 #   endif
+
+      registry_ = registry;
+      ++registry->counter_;
    }
 }
 
@@ -62,13 +65,15 @@ Refcount::Refcount([[maybe_unused]] VPromise* ptr) {
  * tracking.
  */
 Refcount::~Refcount() {
-   if (details::MemcheckRegistry* const registry = details::active_registry.load()) {
-      --registry->counter_;
-
+   if (registry_ != nullptr && details::active_registry.load() == registry_) {
 #   ifdef JSPROCPP_MEMCHECK_FULL
-      std::scoped_lock lock{registry->mutex_};
-      registry->ptrs_.erase(ptr_);
+      {
+         std::scoped_lock lock{registry_->mutex_};
+         registry_->ptrs_.erase(ptr_);
+      }
 #   endif
+
+      --registry_->counter_;
    }
 }
 

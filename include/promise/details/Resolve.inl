@@ -61,7 +61,7 @@ template <class T>
    requires(!std::is_void_v<T>)
 Resolve<T>::
 operator bool() const {
-   return resolver_->await_ready();
+   return resolver_->Done();
 }
 
 template <class T>

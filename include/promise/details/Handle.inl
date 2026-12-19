@@ -266,7 +266,7 @@ Handle<T, WITH_RESOLVER>::WaitAwaited(
    auto const last_count = current_count ? *current_count : self.use_count_.load();
 
    self.cv_.wait(lock, [&self, last_count]() constexpr {
-      return (self.use_count_ > last_count) || self.abandoned_;
+      return (self.use_count_ > last_count) || self.abandoned_ || self.detached_;
    });
 }
 
@@ -365,6 +365,8 @@ Handle<T, WITH_RESOLVER>::Detach(std::shared_ptr<details::Promise<T, WITH_RESOLV
    if (!IsDone(lock)) {
       auto& result       = *self;
       result.self_owned_ = std::move(self);
+      result.detached_   = true;
+      result.cv_.notify_all();
 
       return result;
    }

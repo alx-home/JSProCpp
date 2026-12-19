@@ -2,6 +2,18 @@
 
 namespace {
 
+struct ThrowingMoveProbe {
+   static inline bool throw_on_move{false};
+
+   ThrowingMoveProbe()                         = default;
+   ThrowingMoveProbe(ThrowingMoveProbe const&) = default;
+   ThrowingMoveProbe(ThrowingMoveProbe&&) {
+      if (throw_on_move) {
+         throw TestError("move construction failed");
+      }
+   }
+};
+
 struct ForwardProbe {
    int value_{0};
 
@@ -73,6 +85,54 @@ TEST_CASE("Resolve<T> forwards rvalues without copying", "[Promise][Resolve]") {
       REQUIRE(ForwardProbe::copy_constructed == 0);
       REQUIRE(ForwardProbe::move_constructed >= 1);
       REQUIRE(value.value_ == -1);
+   });
+}
+
+TEST_CASE("Rejecting a void resolver completes without deadlocking", "[Promise][Resolve]") {
+   RunWithTimeout(2s, [&] {
+      auto [promise, resolve, reject] = promise::Create<void>();
+
+      REQUIRE_FALSE(promise.Done());
+      REQUIRE((*reject)(std::make_exception_ptr(TestError{"boom"})));
+
+      REQUIRE(promise.Done());
+      REQUIRE(promise.Rejected());
+      RequireException<TestError>(promise.Exception());
+      REQUIRE(static_cast<bool>(*resolve));
+      REQUIRE_FALSE((*resolve)());
+      REQUIRE_FALSE((*reject)(std::make_exception_ptr(TestError{"again"})));
+   });
+}
+
+TEST_CASE("Resolve<void>::operator bool survives promise destruction", "[Promise][Resolve]") {
+   RunWithTimeout(2s, [&] {
+      std::shared_ptr<promise::Resolve<void>> resolve{};
+      std::shared_ptr<promise::Reject>        reject{};
+      {
+         auto [promise, resolver, rejector] = promise::Create<void>();
+         resolve                            = std::move(resolver);
+         reject                             = std::move(rejector);
+         REQUIRE((*resolve)());
+      }
+
+      REQUIRE(static_cast<bool>(*resolve));
+   });
+}
+
+TEST_CASE("A throwing value constructor leaves the resolver usable", "[Promise][Resolve]") {
+   RunWithTimeout(2s, [&] {
+      auto [promise, resolve, reject] = promise::Create<ThrowingMoveProbe>();
+      ThrowingMoveProbe value{};
+
+      ThrowingMoveProbe::throw_on_move = true;
+      REQUIRE_THROWS_AS((*resolve)(std::move(value)), TestError);
+      ThrowingMoveProbe::throw_on_move = false;
+
+      REQUIRE_FALSE(promise.Done());
+      REQUIRE_FALSE(static_cast<bool>(*resolve));
+      REQUIRE((*reject)(std::make_exception_ptr(TestError{"rejected afterwards"})));
+      REQUIRE(promise.Rejected());
+      RequireException<TestError>(promise.Exception());
    });
 }
 

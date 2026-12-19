@@ -28,6 +28,24 @@ TEST_CASE("Dropping an un-awaited dispatch does not wedge the pool", "[Pool][Lif
    });
 }
 
+TEST_CASE("Detaching a no-arg dispatch does not wedge the pool", "[Pool][Lifetime]") {
+   RunWithTimeout(5s, [] {
+      promise::Pool<1> pool{"detached-dispatch"};
+
+      pool.Dispatch().Detach();
+
+      auto next = pool.Dispatch([] {
+         return 3;
+      });
+      next.WaitDone();
+
+      REQUIRE(next.Resolved());
+      REQUIRE(next.Value() == 3);
+
+      pool.Stop();
+   });
+}
+
 TEST_CASE("Dropping an awaited dispatch keeps running on the worker thread", "[Pool][Lifetime]") {
    RunWithTimeout(5s, [] {
       promise::Pool<1> pool{"awaited-dispatch"};
