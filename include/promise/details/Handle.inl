@@ -37,9 +37,10 @@ namespace promise {
  * @return Promise details reference.
  */
 template <class T, bool WITH_RESOLVER>
-details::IPromise<T, WITH_RESOLVER>
+details::WPromise<T>
 Handle<T, WITH_RESOLVER>::PromiseType::get_return_object() {
-   return details::IPromise<T, WITH_RESOLVER>{handle_type::from_promise(*this)};
+   details::IPromise<T, WITH_RESOLVER> object{handle_type::from_promise(*this)};
+   return details::WPromise<T>{static_cast<details::WPromise<T>&&>(object)};
 }
 
 /**

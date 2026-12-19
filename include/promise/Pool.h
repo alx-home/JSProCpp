@@ -115,7 +115,7 @@ public:
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
     */
-   [[nodiscard]] WPromise<void> Dispatch(
+   [[nodiscard]] Promise<void> Dispatch(
      std::optional<typename Pool::time_point> until = std::nullopt
    ) const {
       auto [promise, resolve, reject] = Promise<void>::Create();
@@ -150,7 +150,7 @@ public:
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
     */
-   [[nodiscard]] WPromise<void> Dispatch(typename Pool::duration delay) const {
+   [[nodiscard]] Promise<void> Dispatch(typename Pool::duration delay) const {
       return Dispatch(steady_clock::now() + delay);
    };
 
@@ -166,7 +166,7 @@ private:
     * stopped.
     */
    template <class RETURN>
-   [[nodiscard]] WPromise<RETURN> DispatchImpl(
+   [[nodiscard]] Promise<RETURN> DispatchImpl(
      std::move_only_function<RETURN()>&&      func,
      std::optional<typename Pool::time_point> until = std::nullopt
    ) const {

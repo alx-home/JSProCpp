@@ -9,9 +9,9 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto p = WPromise{[]() -> Promise<T> {
+      auto p = Promise{[]() -> Promise<T> {
          try {
-            co_await WPromise{[]() -> Promise<void> {
+            co_await Promise{[]() -> Promise<void> {
                throw TestError("TEST_EXCEPTION");
                co_return;
             }};
@@ -28,32 +28,32 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "Direct WPromise constructors cover resolve reject and throw paths",
+  "Direct Promise constructors cover resolve reject and throw paths",
   "[Promise][Chains]",
   Matrix::PromiseValueTypes
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      WPromise resolved{[]() -> T {
+      Promise resolved{[]() -> T {
          return test_types::ValueFromInt<T>(42);
       }};
-      WPromise resolved_with_resolver{[](Resolve<T> const& resolve) {
+      Promise resolved_with_resolver{[](Resolve<T> const& resolve) {
          REQUIRE(resolve(test_types::ValueFromInt<T>(42)));
       }};
 
-      auto rejected = WPromise{[](Resolve<T> const&, Reject const& reject) {
+      auto rejected = Promise{[](Resolve<T> const&, Reject const& reject) {
                          reject.Apply<TestError>("reject path");
                       }}.Catch([](TestError const&) {
          return test_types::ValueFromInt<T>(77);
       });
 
-      auto throwing_resolver = WPromise{[](Resolve<T> const&) {
+      auto throwing_resolver = Promise{[](Resolve<T> const&) {
                                   throw TestError("resolver throw");
                                }}.Catch([](TestError const&) {
          return test_types::ValueFromInt<T>(88);
       });
 
-      auto throwing_plain = WPromise{[]() -> T {
+      auto throwing_plain = Promise{[]() -> T {
                                throw TestError("plain throw");
                             }}.Catch([](TestError const&) {
          return test_types::ValueFromInt<T>(99);
@@ -77,7 +77,7 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "Resolver-style WPromise can be resolved after dependent chains are created",
+  "Resolver-style Promise can be resolved after dependent chains are created",
   "[Promise][Chains]",
   Matrix::PromiseValueTypes
 ) {
@@ -86,16 +86,15 @@ TEMPLATE_LIST_TEST_CASE(
       std::shared_ptr<Resolve<T> const> resolver;
       std::shared_ptr<Reject const>     rejecter;
 
-      WPromise prom{
-        [&resolver,
-         &rejecter](Resolve<T> const& resolve, Reject const& reject) -> Promise<T, true> {
+      Promise prom{
+        [&resolver, &rejecter](Resolve<T> const& resolve, Reject const& reject) -> Promise<T> {
            resolver = resolve.shared_from_this();
            rejecter = reject.shared_from_this();
            co_return;
         }
       };
 
-      auto prom2 = WPromise{[&]() -> Promise<T> {
+      auto prom2 = Promise{[&]() -> Promise<T> {
          auto const result = test_types::BumpValue<T>((co_await prom), 1);
          co_return result;
       }};
@@ -117,7 +116,7 @@ TEMPLATE_LIST_TEST_CASE(
    RunWithTimeout(2s, [&] {
       auto [gate, resolve, reject] = promise::Create<void>();
 
-      auto p = WPromise{[]() -> Promise<void> {
+      auto p = Promise{[]() -> Promise<void> {
                   throw TestError("test async");
                   co_return;
                }}
@@ -185,7 +184,7 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      std::vector<WPromise<T>> promises{};
+      std::vector<Promise<T>> promises{};
       promises.emplace_back([]() -> Promise<T> {
          co_return test_types::ValueFromInt<T>(3);
       });
@@ -216,7 +215,7 @@ TEMPLATE_LIST_TEST_CASE(
   Matrix::PromiseValueTypes
 ) {
    RunWithTimeout(2s, [&] {
-      std::vector<WPromise<void>> promises{};
+      std::vector<Promise<void>> promises{};
       promises.emplace_back([]() -> Promise<void> {
          co_return;
       });
@@ -237,7 +236,7 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      std::vector<WPromise<T>> promises{};
+      std::vector<Promise<T>> promises{};
       promises.emplace_back([]() -> Promise<T> {
          co_return test_types::ValueFromInt<T>(2);
       });

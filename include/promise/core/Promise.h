@@ -487,6 +487,33 @@ public:
        std::shared_ptr<promise::Reject>>,
      details::WPromise<T>> Create(FUN&& func, ARGS&&... args);
 
+   /**
+    * @brief Check whether this state is an unstarted coroutine object.
+    *
+    * A coroutine object returned by calling a coroutine function is suspended at its initial
+    * suspend point and has no resolver attached yet. Any promise handle created by the library
+    * owns a resolver.
+    *
+    * @return True when the coroutine needs a resolver to be attached and must be started.
+    */
+   [[nodiscard]] bool NeedsStart() const noexcept;
+
+   /**
+    * @brief Attach a resolver to an unstarted coroutine object and resume it.
+    *
+    * Used when a coroutine object obtained by calling a coroutine function directly is awaited:
+    * no factory attached a resolver yet, so one is created here before resuming.
+    */
+   void EnsureStarted();
+
+   /**
+    * @brief Attach a resolver and the owning callable to an unstarted coroutine then resume it.
+    *
+    * @param resolver Resolver driving the promise.
+    * @param function Callable owning the coroutine frame.
+    */
+   void AttachAndStart(std::shared_ptr<Resolver<T>> resolver, std::unique_ptr<Function> function);
+
 private:
    /**
     * @brief Create a promise from a callable and optional resolver.

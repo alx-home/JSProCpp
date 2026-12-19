@@ -88,7 +88,7 @@ TEST_CASE("OnAbandon fires only when the last handle is dropped", "[Promise][Dia
    RunWithTimeout(5s, [] {
       LogCapture capture;
 
-      auto [promise, resolve, reject] = WPromise<void>::Create();
+      auto [promise, resolve, reject] = Promise<void>::Create();
       (void)reject;
 
       int  calls          = 0;
@@ -124,7 +124,7 @@ TEST_CASE("OnAbandon handler replacement and clearing", "[Promise][Diagnostics]"
    RunWithTimeout(5s, [] {
       LogCapture capture;
 
-      auto [promise, resolve, reject] = WPromise<void>::Create();
+      auto [promise, resolve, reject] = Promise<void>::Create();
       (void)reject;
 
       int first_calls  = 0;
@@ -149,7 +149,7 @@ TEST_CASE("OnAbandon handler replacement and clearing", "[Promise][Diagnostics]"
 
       // Clearing the handler removes it: dropping the last handle is reported as a dropped
       // promise again. Resolve from another thread so the destructor's wait completes.
-      auto [cleared, cleared_resolve, cleared_reject] = WPromise<void>::Create();
+      auto [cleared, cleared_resolve, cleared_reject] = Promise<void>::Create();
       (void)cleared_resolve;
       int cleared_calls = 0;
       cleared.OnAbandon([&](bool) {
@@ -178,7 +178,7 @@ TEST_CASE("OnAbandon explicit Cancel passes abandoned=false", "[Promise][Diagnos
    RunWithTimeout(5s, [] {
       LogCapture capture;
 
-      auto [promise, resolve, reject] = WPromise<void>::Create();
+      auto [promise, resolve, reject] = Promise<void>::Create();
       (void)resolve;
 
       int  calls          = 0;
@@ -212,7 +212,7 @@ TEST_CASE("OnAbandon handler exceptions are contained", "[Promise][Diagnostics]"
    RunWithTimeout(5s, [] {
       LogCapture capture;
 
-      auto [promise, resolve, reject] = WPromise<void>::Create();
+      auto [promise, resolve, reject] = Promise<void>::Create();
       (void)resolve;
 
       int calls = 0;

@@ -458,8 +458,8 @@ SCENARIO("Catch recovery on rejected sources for matching callback shapes", "[Pr
    }
 }
 
-SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario]") {
-   GIVEN("a pending Promise<int, true>") {
+SCENARIO("Internal Promise<int> continuation branches", "[Promise][Scenario]") {
+   GIVEN("a pending Promise<int>") {
       WHEN("Then with value callback resolves") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<int, true>();
@@ -615,8 +615,8 @@ SCENARIO("Internal Promise<int,true> continuation branches", "[Promise][Scenario
    }
 }
 
-SCENARIO("Internal Promise<void,true> continuation branches", "[Promise][Scenario]") {
-   GIVEN("a pending Promise<void, true>") {
+SCENARIO("Internal Promise<void> continuation branches", "[Promise][Scenario]") {
+   GIVEN("a pending Promise<void>") {
       WHEN("Then callback returns value") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<void, true>();
@@ -773,8 +773,9 @@ SCENARIO("MakePromise promise-returning signature dispatch", "[Promise][Scenario
       WHEN("callable takes resolve and reject placeholders") {
          RunWithTimeout(2s, [&] {
             auto promise = MakePromise(
-              [](Resolve<int> const&, Reject const&, int value) -> Promise<int> {
-                 co_return value + 1;
+              [](Resolve<int> const& resolve, Reject const&, int value) -> Promise<int> {
+                 resolve(value + 1);
+                 co_return;
               },
               10
             );
@@ -788,8 +789,9 @@ SCENARIO("MakePromise promise-returning signature dispatch", "[Promise][Scenario
       WHEN("callable takes resolve placeholder only") {
          RunWithTimeout(2s, [&] {
             auto promise = MakePromise(
-              [](Resolve<int> const&, int value) -> Promise<int> {
-                 co_return value + 2;
+              [](Resolve<int> const& resolve, int value) -> Promise<int> {
+                 resolve(value + 2);
+                 co_return;
               },
               10
             );
@@ -896,9 +898,9 @@ SCENARIO("details::Promise Create dispatch across callable signatures", "[Promis
       RunWithTimeout(2s, [&] {
          auto p = DetailsPromise::template Create<false>(
            [](Resolve<int> const& resolve, Reject const& reject, int base) -> Promise<int> {
-              (void)resolve;
               (void)reject;
-              co_return base + 1;
+              resolve(base + 1);
+              co_return;
            },
            10
          );
@@ -913,8 +915,8 @@ SCENARIO("details::Promise Create dispatch across callable signatures", "[Promis
       RunWithTimeout(2s, [&] {
          auto p = DetailsPromise::template Create<false>(
            [](Resolve<int> const& resolve, int base) -> Promise<int> {
-              (void)resolve;
-              co_return base + 2;
+              resolve(base + 2);
+              co_return;
            },
            10
          );
@@ -956,9 +958,9 @@ SCENARIO("details::Promise Create dispatch across callable signatures", "[Promis
       RunWithTimeout(2s, [&] {
          auto [p_with_rr, resolve_rr, reject_rr] = DetailsPromise::template Create<true>(
            [](Resolve<int> const& resolve, Reject const& reject, int base) -> Promise<int> {
-              (void)resolve;
               (void)reject;
-              co_return base + 100;
+              resolve(base + 100);
+              co_return;
            },
            1
          );
@@ -971,8 +973,8 @@ SCENARIO("details::Promise Create dispatch across callable signatures", "[Promis
 
          auto [p_with_r, resolve_r, reject_r] = DetailsPromise::template Create<true>(
            [](Resolve<int> const& resolve, int base) -> Promise<int> {
-              (void)resolve;
-              co_return base + 200;
+              resolve(base + 200);
+              co_return;
            },
            2
          );
@@ -1288,7 +1290,7 @@ SCENARIO("Helper wrappers cover strict reject and callable adaptation", "[Promis
       }
    }
 
-   GIVEN("promise::All receives non-WPromise inputs") {
+   GIVEN("promise::All receives non-Promise inputs") {
       WHEN("values and coroutine callables are adapted") {
          RunWithTimeout(2s, [&] {
             auto all = promise::All(
@@ -1311,7 +1313,7 @@ SCENARIO("Helper wrappers cover strict reject and callable adaptation", "[Promis
       }
    }
 
-   GIVEN("promise::Race receives non-WPromise inputs") {
+   GIVEN("promise::Race receives non-Promise inputs") {
       WHEN("all candidates resolve to the same value type") {
          RunWithTimeout(2s, [&] {
             auto raced = promise::Race(
@@ -1344,7 +1346,7 @@ SCENARIO("Helper wrappers cover strict reject and callable adaptation", "[Promis
          });
       }
 
-      WHEN("mixing pre-built WPromise with callable still adapts non-WPromise") {
+      WHEN("mixing pre-built Promise with callable still adapts non-Promise") {
          RunWithTimeout(2s, [&] {
             auto ready = Promise<int>::Resolve(9);
             auto raced = promise::Race(ready, []() -> Promise<int> {
@@ -1362,7 +1364,7 @@ SCENARIO(
   "Then pending with Promise<void>-returning callback covers T2=void IS_PROMISE_FUNCTION",
   "[Promise][Scenario]"
 ) {
-   GIVEN("a pending Promise<int, true>") {
+   GIVEN("a pending Promise<int>") {
       WHEN("Then callback returns Promise<void>, source resolves") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<int, true>();
@@ -1397,7 +1399,7 @@ SCENARIO(
       }
    }
 
-   GIVEN("a pending Promise<void, true>") {
+   GIVEN("a pending Promise<void>") {
       WHEN("Then callback returns Promise<void>, source resolves") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<void, true>();
@@ -1544,7 +1546,7 @@ SCENARIO("details::Promise reject overloads for value and void", "[Promise][Scen
 }
 
 SCENARIO("Then with void-returning callback covers T2=void branches", "[Promise][Scenario]") {
-   GIVEN("a pending Promise<int, true>") {
+   GIVEN("a pending Promise<int>") {
       WHEN("Then callback returns void, source resolves") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<int, true>();
@@ -1581,7 +1583,7 @@ SCENARIO("Then with void-returning callback covers T2=void branches", "[Promise]
       }
    }
 
-   GIVEN("a pending Promise<void, true>") {
+   GIVEN("a pending Promise<void>") {
       WHEN("Then callback returns void, source resolves") {
          RunWithTimeout(2s, [&] {
             auto source  = TestHelper::CreatePending<void, true>();
@@ -1631,10 +1633,10 @@ SCENARIO("Then with void-returning callback covers T2=void branches", "[Promise]
 }
 
 SCENARIO(
-  "WPromise<void> public API covers Then Catch Finally on void promise type",
+  "Promise<void> public API covers Then Catch Finally on void promise type",
   "[Promise][Scenario]"
 ) {
-   GIVEN("a resolved WPromise<void>") {
+   GIVEN("a resolved Promise<void>") {
       WHEN("Then returns int") {
          RunWithTimeout(2s, [&] {
             auto p = Promise<void>::Resolve();
@@ -1683,7 +1685,7 @@ SCENARIO(
       }
    }
 
-   GIVEN("a rejected WPromise<void>") {
+   GIVEN("a rejected Promise<void>") {
       WHEN("Then skips callback and propagates rejection") {
          RunWithTimeout(2s, [&] {
             bool called = false;

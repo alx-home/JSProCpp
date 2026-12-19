@@ -76,9 +76,9 @@ public:
    virtual ~Mutex();
 
    /**
-    * @brief Gets the underlying WPromise<void> for direct inspection or co_await.
+    * @brief Gets the underlying Promise<void> for direct inspection or co_await.
     */
-   [[nodiscard]] WPromise<void> operator*();
+   [[nodiscard]] Promise<void> operator*();
 
    /**
     * @brief Acquires the mutex for the current coroutine.
@@ -88,7 +88,7 @@ public:
     * acquisition is complete and cancelling it turns the caller into the owner like any other
     * resolved acquisition.
     */
-   [[nodiscard]] WPromise<void> Lock();
+   [[nodiscard]] Promise<void> Lock();
 
    /**
     * @brief Releases the mutex, allowing other waiters to acquire it.
@@ -145,7 +145,7 @@ public:
     * @return A promise that resolves to the created LockGuard once the mutex is acquired.
     *         Dropping the returned promise before it completes cancels the pending acquisition.
     */
-   static WPromise<LockGuard>
+   static Promise<LockGuard>
    Create(Mutex& mutex, bool defer_lock = false, UnlockCallback unlock = {});
 
    LockGuard(LockGuard const&)            = delete;
@@ -177,7 +177,7 @@ public:
     *         promise while the acquisition is still queued cancels the request and rejects the
     *         promise with `promise::Exception`.
     */
-   [[nodiscard]] WPromise<void> Lock();
+   [[nodiscard]] Promise<void> Lock();
 
    /** @brief Releases the mutex if owned.
     *
@@ -201,7 +201,7 @@ private:
     * Used by CVPromise::Wait(LockGuard&). The returned promise supports cancellation of the
     * pending reacquisition.
     */
-   [[nodiscard]] WPromise<void> ReacquireAfter(WPromise<void> wait);
+   [[nodiscard]] Promise<void> ReacquireAfter(Promise<void> wait);
 
    /** @brief Shared guard state, null only for a moved-from guard. */
    std::shared_ptr<detail::LockGuardState> state_{};

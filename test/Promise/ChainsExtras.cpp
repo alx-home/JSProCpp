@@ -123,7 +123,7 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto source = WPromise{[]() -> Promise<T> {
+      auto source = Promise{[]() -> Promise<T> {
          co_return test_types::ValueFromInt<T>(6);
       }};
 
@@ -139,7 +139,7 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(moved_chain.Resolved());
       REQUIRE(moved_chain.Value() == test_types::BumpValue<T>(test_types::ValueFromInt<T>(6), 1));
 
-      auto source_reject = WPromise{[]() -> Promise<T> {
+      auto source_reject = Promise{[]() -> Promise<T> {
          throw TestError{"moved reject"};
          co_return test_types::ValueFromInt<T>(0);
       }};

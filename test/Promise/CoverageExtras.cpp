@@ -26,8 +26,8 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE_NOTHROW(awaitable_base->await_resume());
       REQUIRE_NOTHROW(delete awaitable_base);
 
-      auto erased = WPromise<T>::Resolve(test_types::ValueFromInt<T>(9))
-                      .template ToPointer<promise::VPromise>();
+      auto erased =
+        Promise<T>::Resolve(test_types::ValueFromInt<T>(9)).template ToPointer<promise::VPromise>();
       REQUIRE(erased != nullptr);
       erased.reset();
    });

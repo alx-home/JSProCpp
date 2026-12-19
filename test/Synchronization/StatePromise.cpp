@@ -45,9 +45,9 @@ TEST_CASE(
       REQUIRE(wait_with_reject2.Rejected());
       RequireException<StatePromise::End>(wait_with_reject2.Exception());
 
-      bool     end_caught_state = false;
-      auto     temp_state       = std::make_unique<StatePromise>();
-      WPromise waiter_state{[&]() -> Promise<void> {
+      bool    end_caught_state = false;
+      auto    temp_state       = std::make_unique<StatePromise>();
+      Promise waiter_state{[&]() -> Promise<void> {
          try {
             co_await temp_state->WaitDoneWithReject();
          } catch (const StatePromise::End&) {
@@ -67,7 +67,7 @@ TEST_CASE(
 
 TEST_CASE("StatePromise reset restores pending transitions", "[Synchronization][StatePromise]") {
    RunWithTimeout(2s, [&] {
-      WPromise flow{[]() -> Promise<void> {
+      Promise flow{[]() -> Promise<void> {
          StatePromise state;
 
          auto wait_ready = state.WaitReady();
@@ -245,7 +245,7 @@ TEST_CASE(
                auto ready = state.WaitReady();
                auto done  = state.WaitDone();
                (void)state.IsDone();
-               // Resolve each snapshot before dropping it: WPromise treats dropping a still-pending
+               // Resolve each snapshot before dropping it: Promise treats dropping a still-pending
                // handle as a diagnostic-worthy bug.
                ready.WaitDone();
                done.WaitDone();

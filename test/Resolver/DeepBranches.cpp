@@ -3,7 +3,7 @@
 TEST_CASE("Make promise covers resolver signatures", "[Resolver][DeepBranches]") {
    RunWithTimeout(2s, [&] {
       auto with_resolve_and_reject =
-        MakePromise([](Resolve<int> const& resolve, Reject const&) -> Promise<int, true> {
+        MakePromise([](Resolve<int> const& resolve, Reject const&) -> Promise<int> {
            REQUIRE(resolve(11));
            co_return;
         });
@@ -11,7 +11,7 @@ TEST_CASE("Make promise covers resolver signatures", "[Resolver][DeepBranches]")
       REQUIRE(with_resolve_and_reject.Value() == 11);
 
       auto with_resolve_and_arg = MakePromise(
-        [](Resolve<int> const& resolve, int base) -> Promise<int, true> {
+        [](Resolve<int> const& resolve, int base) -> Promise<int> {
            REQUIRE(resolve(base + 1));
            co_return;
         },

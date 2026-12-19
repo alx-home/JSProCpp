@@ -14,7 +14,7 @@ TEMPLATE_LIST_TEST_CASE(
       auto [gate_resolve, resolve_gate_resolve, reject_gate_resolve] = promise::Create<void>();
 
       auto resolver_pending =
-        MakePromise([&](Resolve<T> const& resolve, Reject const&) -> Promise<T, true> {
+        MakePromise([&](Resolve<T> const& resolve, Reject const&) -> Promise<T> {
            co_await gate_resolve;
            REQUIRE(resolve(test_types::ValueFromInt<T>(40)));
            co_return;
@@ -41,7 +41,7 @@ TEMPLATE_LIST_TEST_CASE(
       auto [gate_reject, resolve_gate_reject, reject_gate_reject] = promise::Create<void>();
 
       auto resolver_pending_reject =
-        MakePromise([&](Resolve<T> const&, Reject const& reject) -> Promise<T, true> {
+        MakePromise([&](Resolve<T> const&, Reject const& reject) -> Promise<T> {
            co_await gate_reject;
            reject.Apply<TestError>("resolver pending reject");
            co_return;

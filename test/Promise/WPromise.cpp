@@ -3,33 +3,33 @@
 using Matrix = test_types::Matrix;
 
 TEMPLATE_LIST_TEST_CASE(
-  "WPromise static helpers and detach APIs",
-  "[Promise][WPromise]",
+  "Promise static helpers and detach APIs",
+  "[Promise][Promise]",
   Matrix::PromiseValueTypes
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto resolved = WPromise<T>::Resolve(test_types::ValueFromInt<T>(9));
+      auto resolved = Promise<T>::Resolve(test_types::ValueFromInt<T>(9));
       REQUIRE(resolved.Resolved());
       REQUIRE(resolved.Value() == test_types::ValueFromInt<T>(9));
 
-      auto rejected = WPromise<T>::template Reject<TestError>("wreject");
+      auto rejected = Promise<T>::template Reject<TestError>("wreject");
       REQUIRE(rejected.Rejected());
       RequireException<TestError>(rejected.Exception());
 
-      auto [pending, resolve, reject] = WPromise<T>::Create();
+      auto [pending, resolve, reject] = Promise<T>::Create();
       REQUIRE_FALSE(pending.Done());
       REQUIRE((*resolve)(test_types::ValueFromInt<T>(12)));
       REQUIRE_FALSE((*reject)(std::make_exception_ptr(TestError{"ignored"})));
       REQUIRE(pending.Resolved());
       REQUIRE(pending.Value() == test_types::ValueFromInt<T>(12));
 
-      auto detached = WPromise{[]() -> Promise<void> {
+      auto detached = Promise{[]() -> Promise<void> {
          co_return;
       }};
       std::move(detached).Detach();
 
-      auto vdetached = WPromise{[]() -> Promise<void> {
+      auto vdetached = Promise{[]() -> Promise<void> {
          co_return;
       }};
       std::move(vdetached).VDetach();
@@ -37,13 +37,13 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "WPromise VAwait and co_await adapters",
-  "[Promise][WPromise]",
+  "Promise VAwait and co_await adapters",
+  "[Promise][Promise]",
   Matrix::PromiseValueTypes
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto as_vpromise = WPromise<T>::Resolve(test_types::ValueFromInt<T>(17));
+      auto as_vpromise = Promise<T>::Resolve(test_types::ValueFromInt<T>(17));
       auto pointer     = std::move(as_vpromise).template ToPointer<promise::VPromise>();
 
       auto& erased_awaitable = pointer->VAwait();
@@ -51,7 +51,7 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE_FALSE(erased_awaitable.await_suspend(std::noop_coroutine()));
       REQUIRE_NOTHROW(erased_awaitable.await_resume());
 
-      auto typed = WPromise<T>::Resolve(test_types::ValueFromInt<T>(23));
+      auto typed = Promise<T>::Resolve(test_types::ValueFromInt<T>(23));
       auto aw1   = typed.operator co_await();
       REQUIRE(aw1.await_ready());
       REQUIRE(aw1.await_resume() == test_types::ValueFromInt<T>(23));
@@ -63,20 +63,20 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "WPromise rvalue Then Catch Finally paths",
-  "[Promise][WPromise]",
+  "Promise rvalue Then Catch Finally paths",
+  "[Promise][Promise]",
   Matrix::PromiseValueTypes
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto value_source = WPromise<T>::Resolve(test_types::ValueFromInt<T>(4));
+      auto value_source = Promise<T>::Resolve(test_types::ValueFromInt<T>(4));
       auto then_chain   = std::move(value_source).Then([](T const& value) {
          return test_types::BumpValue<T>(value, 6);
       });
       REQUIRE(then_chain.Resolved());
       REQUIRE(then_chain.Value() == test_types::BumpValue<T>(test_types::ValueFromInt<T>(4), 6));
 
-      auto reject_source = WPromise<T>::template Reject<TestError>("rvalue catch");
+      auto reject_source = Promise<T>::template Reject<TestError>("rvalue catch");
       auto catch_chain   = std::move(reject_source).Catch([](TestError const&) {
          return test_types::ValueFromInt<T>(99);
       });
@@ -84,7 +84,7 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(catch_chain.Value() == test_types::ValueFromInt<T>(99));
 
       bool finally_called = false;
-      auto finally_source = WPromise<T>::Resolve(test_types::ValueFromInt<T>(12));
+      auto finally_source = Promise<T>::Resolve(test_types::ValueFromInt<T>(12));
       auto finally_chain  = std::move(finally_source).Finally([&finally_called] {
          finally_called = true;
       });
@@ -94,9 +94,9 @@ TEMPLATE_LIST_TEST_CASE(
    });
 }
 
-TEST_CASE("WPromise void adapters and rvalue chaining", "[Promise][WPromise]") {
+TEST_CASE("Promise void adapters and rvalue chaining", "[Promise][Promise]") {
    RunWithTimeout(2s, [&] {
-      auto typed_void = WPromise<void>::Resolve();
+      auto typed_void = Promise<void>::Resolve();
       auto aw1        = typed_void.operator co_await();
       REQUIRE(aw1.await_ready());
       REQUIRE_NOTHROW(aw1.await_resume());
@@ -105,28 +105,28 @@ TEST_CASE("WPromise void adapters and rvalue chaining", "[Promise][WPromise]") {
       REQUIRE(aw2.await_ready());
       REQUIRE_NOTHROW(aw2.await_resume());
 
-      auto  as_vpromise = WPromise<void>::Resolve();
+      auto  as_vpromise = Promise<void>::Resolve();
       auto  pointer     = std::move(as_vpromise).ToPointer<promise::VPromise>();
       auto& erased      = pointer->VAwait();
       REQUIRE(erased.await_ready());
       REQUIRE_FALSE(erased.await_suspend(std::noop_coroutine()));
       REQUIRE_NOTHROW(erased.await_resume());
 
-      auto then_chain = WPromise<void>::Resolve().Then([] {
+      auto then_chain = Promise<void>::Resolve().Then([] {
          return 5;
       });
       REQUIRE(then_chain.Resolved());
       REQUIRE(then_chain.Value() == 5);
 
       auto catch_chain =
-        WPromise<void>::Reject<TestError>("void reject").Catch([](TestError const&) {
+        Promise<void>::Reject<TestError>("void reject").Catch([](TestError const&) {
            return 11;
         });
       REQUIRE(catch_chain.Resolved());
       REQUIRE(catch_chain.Value() == 11);
 
       bool finally_called = false;
-      auto finally_chain  = WPromise<void>::Resolve().Finally([&finally_called] {
+      auto finally_chain  = Promise<void>::Resolve().Finally([&finally_called] {
          finally_called = true;
       });
       REQUIRE(finally_chain.Resolved());
@@ -135,13 +135,13 @@ TEST_CASE("WPromise void adapters and rvalue chaining", "[Promise][WPromise]") {
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "WPromise awaiter counters and exception_ptr reject overload",
-  "[Promise][WPromise]",
+  "Promise awaiter counters and exception_ptr reject overload",
+  "[Promise][Promise]",
   Matrix::PromiseValueTypes
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto [source, resolve, reject] = WPromise<T>::Create();
+      auto [source, resolve, reject] = Promise<T>::Create();
       REQUIRE(source.Awaiters() == 0);
       REQUIRE(source.UseCount() == 0);
 
@@ -158,15 +158,15 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(chained.Value() == test_types::BumpValue<T>(test_types::ValueFromInt<T>(41), 1));
       REQUIRE(source.Awaiters() == 0);
 
-      auto rejected = WPromise<T>::Reject(std::make_exception_ptr(TestError{"exception_ptr"}));
+      auto rejected = Promise<T>::Reject(std::make_exception_ptr(TestError{"exception_ptr"}));
       REQUIRE(rejected.Rejected());
       RequireException<TestError>(rejected.Exception());
    });
 }
 
 SCENARIO(
-  "WPromise visits resolver and non-resolver detail variants",
-  "[Promise][WPromise][Scenario]"
+  "Promise visits resolver and non-resolver detail variants",
+  "[Promise][Promise][Scenario]"
 ) {
    GIVEN("a non-resolver coroutine promise") {
       RunWithTimeout(2s, [&] {
@@ -208,7 +208,7 @@ SCENARIO(
    GIVEN("a resolver-backed promise") {
       RunWithTimeout(2s, [&] {
          auto with_resolver = MakePromise(
-           [](Resolve<int> const& resolve, Reject const&, int value) -> Promise<int, true> {
+           [](Resolve<int> const& resolve, Reject const&, int value) -> Promise<int> {
               REQUIRE(resolve(value + 30));
               co_return;
            },
@@ -231,10 +231,10 @@ SCENARIO(
    }
 }
 
-TEST_CASE("Watcher observes the promise state without owning a handle", "[Promise][WPromise]") {
+TEST_CASE("Watcher observes the promise state without owning a handle", "[Promise][Promise]") {
    RunWithTimeout(5s, [] {
       {
-         auto [promise, resolve, reject] = WPromise<void>::Create();
+         auto [promise, resolve, reject] = Promise<void>::Create();
          (void)reject;
 
          auto watcher = promise.Watch();
@@ -258,7 +258,7 @@ TEST_CASE("Watcher observes the promise state without owning a handle", "[Promis
          // A watcher does not count as an owning handle: dropping the only real handle wakes a
          // watcher waiting for an awaiter (the un-awaited drop is deliberate here).
          promise::SetLogHandler([](promise::LogLevel, std::string_view) {});
-         auto [promise, resolve, reject] = WPromise<void>::Create();
+         auto [promise, resolve, reject] = Promise<void>::Create();
          (void)reject;
 
          auto watcher = promise.Watch();
@@ -272,7 +272,7 @@ TEST_CASE("Watcher observes the promise state without owning a handle", "[Promis
 
          // Reassigning releases the only handle: the watcher does not keep it alive, so the
          // promise is abandoned and the waiter wakes and completes it.
-         promise = WPromise<void>::Resolve();
+         promise = Promise<void>::Resolve();
          waiter.join();
          REQUIRE(woke.load());
          promise::SetLogHandler({});

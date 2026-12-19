@@ -83,28 +83,28 @@ public:
     *
     * @return A promise that resolves when Ready() is called.
     */
-   [[nodiscard]] WPromise<void> WaitReady() const;
+   [[nodiscard]] Promise<void> WaitReady() const;
 
    /**
     * @brief Waits for the promise to be done.
     *
     * @return A promise that resolves when Done() is called.
     */
-   [[nodiscard]] WPromise<void> WaitDone() const;
+   [[nodiscard]] Promise<void> WaitDone() const;
 
    /**
     * @brief Waits for the promise to be done with rejection.
     *
     * @return A promise that rejects with End when Done() is called.
     */
-   [[nodiscard]] WPromise<void> WaitDoneWithReject() const;
+   [[nodiscard]] Promise<void> WaitDoneWithReject() const;
 
    /**
     * @brief Waits for the promise to be either ready or done.
     *
     * @return A promise that resolves when either Ready() or Done() is called.
     */
-   [[nodiscard]] WPromise<void> Wait() const;
+   [[nodiscard]] Promise<void> Wait() const;
 
    /**
     * @brief Waits for the promise to be ready or rejects if done.
@@ -112,7 +112,7 @@ public:
     * @return A promise that resolves when Ready() is called, or rejects with End if Done() is
     * called first.
     */
-   [[nodiscard]] WPromise<void> WaitWithReject() const;
+   [[nodiscard]] Promise<void> WaitWithReject() const;
 
    /**
     * @brief Marks the promise as ready (non-terminal state).
@@ -153,11 +153,11 @@ private:
     */
    StatePromise(
      std::tuple<
-       WPromise<void>,
+       Promise<void>,
        std::shared_ptr<promise::Resolve<void>>,
        std::shared_ptr<promise::Reject>>&& ready_promise,
      std::tuple<
-       WPromise<void>,
+       Promise<void>,
        std::shared_ptr<promise::Resolve<void>>,
        std::shared_ptr<promise::Reject>>&& done_promise
    );
@@ -170,9 +170,9 @@ private:
    /** @brief Logical state of the current cycle; guarded by `mutex_`. */
    bool done_{false};
 
-   WPromise<void>                          ready_promise_;
+   Promise<void>                           ready_promise_;
    std::shared_ptr<promise::Resolve<void>> ready_resolve_;
 
-   WPromise<void>                          done_promise_;
+   Promise<void>                           done_promise_;
    std::shared_ptr<promise::Resolve<void>> done_resolve_;
 };

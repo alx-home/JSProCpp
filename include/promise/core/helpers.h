@@ -44,8 +44,8 @@ class Reject;
  * @return Constructed promise.
  */
 template <class FUN, class... ARGS>
-   requires(promise::IS_FUNCTION<FUN> && promise::IS_PROMISE<FUN> && !promise::IS_WPROMISE<FUN>)
-[[nodiscard("Either store this promise or call Detach()")]] static constexpr auto
+   requires(promise::IS_FUNCTION<FUN> && promise::IS_PROMISE_FUNCTION<FUN>)
+[[nodiscard("Either store this promise or call Detach()")]] constexpr auto
 MakePromise(FUN&& func, ARGS&&... args);
 
 /**
@@ -57,8 +57,8 @@ MakePromise(FUN&& func, ARGS&&... args);
  * @return Constructed promise.
  */
 template <class FUN, class... ARGS>
-   requires(promise::IS_FUNCTION<FUN> && (!promise::IS_PROMISE<FUN> || promise::IS_WPROMISE<FUN>))
-[[nodiscard("Either store this promise or call Detach()")]] static constexpr auto
+   requires(promise::IS_FUNCTION<FUN> && !promise::IS_PROMISE_FUNCTION<FUN>)
+[[nodiscard("Either store this promise or call Detach()")]] constexpr auto
 MakePromise(FUN&& func, ARGS&&... args);
 
 /**
@@ -73,7 +73,7 @@ MakePromise(FUN&& func, ARGS&&... args);
  */
 template <class FUN, class... ARGS>
    requires(!promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>)
-[[nodiscard("Either store this promise or call Detach()")]] static constexpr auto
+[[nodiscard("Either store this promise or call Detach()")]] constexpr auto
 MakePromise(FUN&& func, ARGS&&... args);
 
 /**
@@ -88,7 +88,7 @@ MakePromise(FUN&& func, ARGS&&... args);
  */
 template <class FUN, class... ARGS>
    requires(promise::IS_FUNCTION<FUN>)
-[[nodiscard]] static constexpr auto MakeRPromise(FUN&& func, ARGS&&... args);
+[[nodiscard]] constexpr auto MakeRPromise(FUN&& func, ARGS&&... args);
 
 /**
  * @brief Build a resolver-style Promise from a generic callable.
@@ -105,7 +105,7 @@ template <class FUN, class... ARGS>
      !promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>
      && promise::WITH_RESOLVER<FUN>
    )
-[[nodiscard]] static constexpr auto MakeRPromise(FUN&& func, ARGS&&... args);
+[[nodiscard]] constexpr auto MakeRPromise(FUN&& func, ARGS&&... args);
 
 /**
  * @brief Reject a promise with a constructed exception.
@@ -132,7 +132,6 @@ namespace promise {
  * @return Tuple of (promise, resolve handle, reject handle).
  */
 template <class T>
-static constexpr std::
-  tuple<details::WPromise<T>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
-  Create();
+constexpr std::tuple<details::WPromise<T>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
+Create();
 }  // namespace promise

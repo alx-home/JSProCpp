@@ -46,11 +46,11 @@ StatePromise::StatePromise()
 /** @brief Constructs a StatePromise from pre-created promise components. */
 StatePromise::StatePromise(
   std::tuple<
-    WPromise<void>,
+    Promise<void>,
     std::shared_ptr<promise::Resolve<void>>,
     std::shared_ptr<promise::Reject>>&& ready_promise,
   std::tuple<
-    WPromise<void>,
+    Promise<void>,
     std::shared_ptr<promise::Resolve<void>>,
     std::shared_ptr<promise::Reject>>&& done_promise
 )
@@ -63,21 +63,21 @@ StatePromise::StatePromise(
 StatePromise::~StatePromise() { Done(); }
 
 /** @brief Get the promise resolved when Ready() is called. */
-WPromise<void>
+Promise<void>
 StatePromise::WaitReady() const {
    std::scoped_lock lock{mutex_};
    return ready_promise_;
 }
 
 /** @brief Get the promise resolved when Done() is called. */
-WPromise<void>
+Promise<void>
 StatePromise::WaitDone() const {
    std::scoped_lock lock{mutex_};
    return done_promise_;
 }
 
 /** @brief Get the promise resolved when either Ready() or Done() is called. */
-WPromise<void>
+Promise<void>
 StatePromise::Wait() const {
    auto [done, ready] = [this] {
       std::scoped_lock lock{mutex_};
@@ -88,14 +88,14 @@ StatePromise::Wait() const {
 }
 
 /** @brief Get the promise resolved when either Ready() or Done() is called. */
-WPromise<void>
+Promise<void>
 StatePromise::WaitWithReject() const {
    auto [done, ready] = [this] {
       std::scoped_lock lock{mutex_};
       return std::make_pair(done_promise_, ready_promise_);
    }();
 
-   // `std::move(done).Then(...)` consumes the snapshot: a pending WPromise copy destroyed at the
+   // `std::move(done).Then(...)` consumes the snapshot: a pending Promise copy destroyed at the
    // end of this function would block in its destructor.
    return promise::Race(
      std::move(done).Then([] {
@@ -106,7 +106,7 @@ StatePromise::WaitWithReject() const {
 }
 
 /** @brief Waits for the promise to be done with rejection. */
-[[nodiscard]] WPromise<void>
+[[nodiscard]] Promise<void>
 StatePromise::WaitDoneWithReject() const {
    auto done = [this] {
       std::scoped_lock lock{mutex_};
@@ -178,8 +178,8 @@ StatePromise::IsDone() const {
 /** @brief Resets the promises to their initial pending state. */
 void
 StatePromise::Reset() {
-   std::optional<WPromise<void>> retired_ready{};
-   std::optional<WPromise<void>> retired_done{};
+   std::optional<Promise<void>> retired_ready{};
+   std::optional<Promise<void>> retired_done{};
 
    {
       std::scoped_lock lock{mutex_};

@@ -11,8 +11,8 @@ TEST_CASE("CVPromise notifies, rejects, and destructor behavior", "[Synchronizat
       REQUIRE(initial.Done());
       REQUIRE(initial.Resolved());
 
-      bool     caught = false;
-      WPromise waiter{[&]() -> Promise<void> {
+      bool    caught = false;
+      Promise waiter{[&]() -> Promise<void> {
          try {
             co_await cv.Wait();
          } catch (const TestError&) {
@@ -24,9 +24,9 @@ TEST_CASE("CVPromise notifies, rejects, and destructor behavior", "[Synchronizat
       REQUIRE(waiter.Done());
       REQUIRE(caught);
 
-      bool     end_caught = false;
-      auto     temp_cv    = std::make_unique<CVPromise>();
-      WPromise waiter2{[&]() -> Promise<void> {
+      bool    end_caught = false;
+      auto    temp_cv    = std::make_unique<CVPromise>();
+      Promise waiter2{[&]() -> Promise<void> {
          try {
             co_await temp_cv->Wait();
          } catch (const CVPromise::End&) {
@@ -57,7 +57,7 @@ TEST_CASE("CVPromise conversion operators expose updated state", "[Synchronizati
       REQUIRE(wait_via_deref.Done());
       REQUIRE(wait_via_deref.Resolved());
 
-      auto wait_via_conversion = static_cast<WPromise<void>>(cv);
+      auto wait_via_conversion = static_cast<Promise<void>>(cv);
       REQUIRE_FALSE(wait_via_conversion.Done());
 
       cv.Reject<TestError>("cv rejected");

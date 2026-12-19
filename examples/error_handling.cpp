@@ -8,9 +8,9 @@ int
 main() {
    bool cleaned = false;
 
-   // Coroutine bodies are created through WPromise (or MakePromise); calling a coroutine function
+   // Coroutine bodies are created through Promise (or MakePromise); calling a coroutine function
    // directly returns a suspended handle that is never started.
-   auto failing = WPromise{[]() -> Promise<int> {
+   auto failing = Promise{[]() -> Promise<int> {
       throw std::runtime_error{"boom"};
       co_return 0;
    }};

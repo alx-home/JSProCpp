@@ -16,6 +16,7 @@ option(JSPROCPP_BUILD_TESTS "Build the JSProCpp test executable" ${JSPROCPP_BUIL
 option(JSPROCPP_BUILD_EXAMPLES "Build the JSProCpp examples" ${JSPROCPP_BUILD_TESTS_DEFAULT})
 option(JSPROCPP_FETCH_BUILD_TOOLS "Fetch build_tools when win32 helper commands are unavailable" ON)
 option(JSPROCPP_FETCH_CPP_UTILS "Fetch cpp_utils when alx-home::cpp_utils is unavailable" ON)
+option(JSPROCPP_ENABLE_LEGACY_WPROMISE "Expose the legacy WPromise alias for existing code" OFF)
 
 set(JSPROCPP_BUILD_TOOLS_GIT_REPOSITORY "https://github.com/alx-home/build_tools.git" CACHE STRING "Git repository used to fetch build_tools")
 # Pinned to a commit: a moving branch would make builds non-reproducible.
@@ -89,6 +90,10 @@ target_include_directories(jsprocpp PRIVATE
 )
 
 target_link_libraries(jsprocpp PUBLIC alx-home::cpp_utils)
+
+if(JSPROCPP_ENABLE_LEGACY_WPROMISE)
+  target_compile_definitions(jsprocpp PUBLIC JSPROCPP_LEGACY_WPROMISE)
+endif()
 
 if(JSPROCPP_BUILD_TESTS)
   add_subdirectory(test)

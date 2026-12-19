@@ -43,7 +43,7 @@ TEMPLATE_LIST_TEST_CASE(
       auto erased_ok  = std::move(pending_ok).template ToPointer<promise::VPromise>();
       bool resumed_ok = false;
 
-      auto waiter_ok = WPromise{[&]() -> Promise<void> {
+      auto waiter_ok = Promise{[&]() -> Promise<void> {
          co_await erased_ok->VAwait();
          resumed_ok = true;
          co_return;
@@ -59,7 +59,7 @@ TEMPLATE_LIST_TEST_CASE(
       auto erased_reject = std::move(pending_reject).template ToPointer<promise::VPromise>();
       bool caught_reject = false;
 
-      auto waiter_reject = WPromise{[&]() -> Promise<void> {
+      auto waiter_reject = Promise{[&]() -> Promise<void> {
          try {
             co_await erased_reject->VAwait();
          } catch (TestError const&) {
@@ -114,14 +114,14 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "WPromise Race lvalue and rvalue dispatch variants",
+  "Promise Race lvalue and rvalue dispatch variants",
   "[Promise][Core]",
   test_types::Matrix::PromiseValueTypes
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto [pending_lvalue, resolve_lvalue, reject_lvalue] = promise::Create<T>();
-      auto source_lvalue = WPromise<T>::Resolve(test_types::ValueFromInt<T>(5));
+      auto source_lvalue = Promise<T>::Resolve(test_types::ValueFromInt<T>(5));
       auto raced_lvalue =
         source_lvalue.Race(std::move(pending_lvalue), resolve_lvalue, reject_lvalue);
 
@@ -131,7 +131,7 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE_FALSE((*reject_lvalue)(std::make_exception_ptr(TestError{"ignored"})));
 
       auto [pending_rvalue, resolve_rvalue, reject_rvalue] = promise::Create<T>();
-      auto raced_rvalue = WPromise<T>::Resolve(test_types::ValueFromInt<T>(6))
+      auto raced_rvalue = Promise<T>::Resolve(test_types::ValueFromInt<T>(6))
                             .Race(std::move(pending_rvalue), resolve_rvalue, reject_rvalue);
 
       REQUIRE(raced_rvalue.Resolved());
@@ -142,7 +142,7 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "WPromise co_await covers pending, const-lvalue, and rejection paths",
+  "Promise co_await covers pending, const-lvalue, and rejection paths",
   "[Promise][Core]",
   test_types::Matrix::PromiseValueTypes
 ) {
@@ -150,12 +150,12 @@ TEMPLATE_LIST_TEST_CASE(
    RunWithTimeout(2s, [&] {
       auto [gate, resolve_gate, reject_gate] = promise::Create<void>();
 
-      auto source_pending = WPromise{[&]() -> Promise<T> {
+      auto source_pending = Promise{[&]() -> Promise<T> {
          co_await gate;
          co_return test_types::ValueFromInt<T>(31);
       }};
 
-      auto waiter_pending = WPromise{[&]() -> Promise<T> {
+      auto waiter_pending = Promise{[&]() -> Promise<T> {
          T value = co_await source_pending;
          co_return test_types::BumpValue(value, 1);
       }};
@@ -166,12 +166,12 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(waiter_pending.Resolved());
       REQUIRE(waiter_pending.Value() == test_types::BumpValue(test_types::ValueFromInt<T>(31), 1));
 
-      auto source_reject = WPromise{[]() -> Promise<T> {
+      auto source_reject = Promise{[]() -> Promise<T> {
          throw TestError{"co_await reject"};
          co_return test_types::ValueFromInt<T>(0);
       }};
 
-      auto waiter_reject = WPromise{[&]() -> Promise<T> {
+      auto waiter_reject = Promise{[&]() -> Promise<T> {
          try {
             (void)(co_await source_reject);
             co_return test_types::ValueFromInt<T>(-1);
@@ -183,12 +183,12 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(waiter_reject.Resolved());
       REQUIRE(waiter_reject.Value() == test_types::ValueFromInt<T>(77));
 
-      auto       source_const = WPromise{[]() -> Promise<T> {
+      auto       source_const = Promise{[]() -> Promise<T> {
          co_return test_types::ValueFromInt<T>(44);
       }};
       const auto const_source{source_const};
 
-      auto waiter_const = WPromise{[&]() -> Promise<T> {
+      auto waiter_const = Promise{[&]() -> Promise<T> {
          T value = co_await const_source;
          co_return value;
       }};
@@ -199,7 +199,7 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "WPromise destructor waits for pending completion",
+  "Promise destructor waits for pending completion",
   "[Promise][Core]",
   test_types::Matrix::PromiseValueTypes
 ) {

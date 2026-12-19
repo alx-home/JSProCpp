@@ -77,32 +77,32 @@ public:
    virtual ~CVPromise();
 
    /**
-    * @brief Converts the CVPromise to a WPromise<void> for co_await.
+    * @brief Converts the CVPromise to a Promise<void> for co_await.
     */
-   [[nodiscard]] operator WPromise<void>() const;
+   [[nodiscard]] operator Promise<void>() const;
 
    /**
-    * @brief Gets a WPromise<void> that resolves when the CVPromise is resolved or rejected.
+    * @brief Gets a Promise<void> that resolves when the CVPromise is resolved or rejected.
     *
-    * @return A WPromise<void> that resolves when Notify() is called or rejects if
+    * @return A Promise<void> that resolves when Notify() is called or rejects if
     *          @ref Reject() or the destructor is called.
     */
-   [[nodiscard]] WPromise<void> Wait() const;
+   [[nodiscard]] Promise<void> Wait() const;
 
    /**
-    * @brief Gets a WPromise<void> that resolves when the CVPromise is resolved or rejected.
+    * @brief Gets a Promise<void> that resolves when the CVPromise is resolved or rejected.
     *
     * @param lock A lock, which will be released before awaiting.
     *
-    * @return A WPromise<void> that resolves when Notify() is called or rejects if
+    * @return A Promise<void> that resolves when Notify() is called or rejects if
     *          @ref Reject() or the destructor is called.
     */
-   [[nodiscard]] WPromise<void> Wait(promise::LockGuard& lock) const;
+   [[nodiscard]] Promise<void> Wait(promise::LockGuard& lock) const;
 
    /**
-    * @brief Gets the underlying WPromise<void> for direct inspection or co_await.
+    * @brief Gets the underlying Promise<void> for direct inspection or co_await.
     */
-   [[nodiscard]] WPromise<void> operator*() const;
+   [[nodiscard]] Promise<void> operator*() const;
 
    /**
     * @brief Checks if the promise has been resolved (signaled).
@@ -156,13 +156,13 @@ private:
     */
    CVPromise(
      std::tuple<
-       WPromise<void>,
+       Promise<void>,
        std::shared_ptr<promise::Resolve<void>>,
        std::shared_ptr<promise::Reject>>&& cv
    );
 
    mutable std::shared_mutex               mutex_;
-   WPromise<void>                          promise_;
+   Promise<void>                           promise_;
    std::shared_ptr<promise::Resolve<void>> resolve_;
    std::shared_ptr<promise::Reject>        reject_;
 };

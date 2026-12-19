@@ -51,7 +51,7 @@ TEST_CASE("Dropping an awaited dispatch keeps running on the worker thread", "[P
       promise::Pool<1> pool{"awaited-dispatch"};
       auto const       worker_id = pool.ThreadIds().front();
 
-      auto hop = WPromise{[&pool]() -> Promise<std::thread::id> {
+      auto hop = Promise{[&pool]() -> Promise<std::thread::id> {
          auto nested = pool.Dispatch();
          co_await nested;
 

@@ -41,7 +41,7 @@ CVPromise::CVPromise()
  */
 CVPromise::CVPromise(
   std::tuple<
-    WPromise<void>,
+    Promise<void>,
     std::shared_ptr<promise::Resolve<void>>,
     std::shared_ptr<promise::Reject>>&& cv
 )
@@ -66,19 +66,19 @@ CVPromise::~CVPromise() {
 
 /** @brief Returns the current waitable promise.
  *
- * @return A copy of the underlying WPromise<void>.
+ * @return A copy of the underlying Promise<void>.
  */
 CVPromise::
-operator WPromise<void>() const {
+operator Promise<void>() const {
    std::shared_lock lock{mutex_};
    return promise_;
 }
 
 /** @brief Returns the current waitable promise.
  *
- * @return A copy of the underlying WPromise<void>.
+ * @return A copy of the underlying Promise<void>.
  */
-WPromise<void>
+Promise<void>
 CVPromise::Wait() const {
    std::shared_lock lock{mutex_};
    return promise_;
@@ -86,9 +86,9 @@ CVPromise::Wait() const {
 
 /** @brief Returns the current waitable promise.
  *
- * @return A copy of the underlying WPromise<void>.
+ * @return A copy of the underlying Promise<void>.
  */
-WPromise<void>
+Promise<void>
 CVPromise::Wait(promise::LockGuard& lock) const {
    auto promise = [this] {
       std::shared_lock cv_lock{mutex_};
@@ -102,9 +102,9 @@ CVPromise::Wait(promise::LockGuard& lock) const {
 
 /** @brief Dereferences to the underlying promise.
  *
- * @return A copy of the underlying WPromise<void>.
+ * @return A copy of the underlying Promise<void>.
  */
-WPromise<void>
+Promise<void>
 CVPromise::operator*() const {
    std::shared_lock lock{mutex_};
    return promise_;

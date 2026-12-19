@@ -105,28 +105,26 @@ TEMPLATE_LIST_TEST_CASE(
   Matrix::PromiseValueTypes
 ) {
    RunWithTimeout(2s, [&] {
-      auto resolver_variant = MakePromise(
-        [](Resolve<VariantSI> const& resolve, Reject const&) -> Promise<VariantSI, true> {
+      auto resolver_variant =
+        MakePromise([](Resolve<VariantSI> const& resolve, Reject const&) -> Promise<VariantSI> {
            REQUIRE(resolve(VariantSI{std::string{"resolver variant"}}));
            co_return;
-        }
-      );
+        });
       REQUIRE(resolver_variant.Resolved());
       REQUIRE(std::holds_alternative<std::string>(resolver_variant.Value()));
 
       auto resolver_tuple =
-        MakePromise([](Resolve<TupleInt> const& resolve, Reject const&) -> Promise<TupleInt, true> {
+        MakePromise([](Resolve<TupleInt> const& resolve, Reject const&) -> Promise<TupleInt> {
            REQUIRE(resolve(TupleInt{42}));
            co_return;
         });
       REQUIRE(resolver_tuple.Resolved());
 
-      auto resolver_reject = MakePromise(
-        [](Resolve<VariantSI> const&, Reject const& reject) -> Promise<VariantSI, true> {
+      auto resolver_reject =
+        MakePromise([](Resolve<VariantSI> const&, Reject const& reject) -> Promise<VariantSI> {
            reject.Apply<TestError>("resolver complex reject");
            co_return;
-        }
-      );
+        });
       REQUIRE(resolver_reject.Rejected());
       RequireException<TestError>(resolver_reject.Exception());
    });

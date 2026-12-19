@@ -25,11 +25,11 @@ TEST_CASE("Pool benchmark: JSProCpp vs std::promise", "[Pool][benchmark]") {
       promise::Pool<pool_size> pool{"bench-jsprocpp"};
 
       BENCHMARK("JSProCpp Pool Dispatch<int>") {
-         WPromise all_tasks = [&]() -> Promise<int> {
+         Promise all_tasks = [&]() -> Promise<int> {
             int sum = 0;
 
             for (int i = 0; i < iterations; i += batch_size) {
-               std::vector<WPromise<int>> tasks;
+               std::vector<Promise<int>> tasks;
                tasks.reserve(batch_size);
 
                for (int j = 0; j < batch_size; ++j) {

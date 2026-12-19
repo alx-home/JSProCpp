@@ -127,7 +127,7 @@ protected:
        *
        * @return Promise details reference.
        */
-      details::IPromise<T, WITH_RESOLVER> get_return_object();
+      details::WPromise<T> get_return_object();
 
       /**
        * @brief Get the parent promise details.
@@ -224,6 +224,9 @@ protected:
    void AttachParent() noexcept;
 
 public:
+   /** @brief Coroutine promise type selected by `std::coroutine_traits` for `Promise<T>`. */
+   using CoroutinePromiseType = PromiseType;
+
    /**
     * @brief Check if resolved using an existing lock.
     *

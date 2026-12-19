@@ -40,12 +40,10 @@ namespace utils::queue {
 template <class OBJECT, class OBJECT_PUBLIC>
 template <class T>
    requires(!std::is_void_v<T>)
-WPromise<T>
+Promise<T>
 Proxy<OBJECT, OBJECT_PUBLIC>::operator()(std::function<T(OBJECT_PUBLIC&)>&& callback) {
-   return details_.MessageQueue::Ensure(
-     [this, callback = std::move(callback)]() mutable -> T {
-        return callback(details_);
-     }
-   );
+   return details_.MessageQueue::Ensure([this, callback = std::move(callback)]() mutable -> T {
+      return callback(details_);
+   });
 }
 }  // namespace utils::queue

@@ -83,7 +83,7 @@ struct IsMoveOnlyFunction<std::move_only_function<FUN>> : std::true_type {};
  * @tparam FUN Type to check.
  */
 template <class FUN>
-static constexpr bool IS_MOVE_ONLY_FUNCTION = IsMoveOnlyFunction<std::remove_cvref_t<FUN>>::value;
+inline constexpr bool IS_MOVE_ONLY_FUNCTION = IsMoveOnlyFunction<std::remove_cvref_t<FUN>>::value;
 
 /**
  * @brief Check if a type is a std::function or std::move_only_function.
@@ -91,7 +91,7 @@ static constexpr bool IS_MOVE_ONLY_FUNCTION = IsMoveOnlyFunction<std::remove_cvr
  * @tparam FUN Type to check.
  */
 template <class FUN>
-static constexpr bool IS_FUNCTION =
+inline constexpr bool IS_FUNCTION =
   IsFunction<std::remove_cvref_t<FUN>>::value || IS_MOVE_ONLY_FUNCTION<FUN>;
 
 template <class FUN>
@@ -253,7 +253,7 @@ struct IsResolver<promise::Resolve<T>> : std::true_type {};
  * @tparam T Type to check.
  */
 template <class T>
-static constexpr bool IS_RESOLVER = IsResolver<std::remove_cvref_t<T>>::value;
+inline constexpr bool IS_RESOLVER = IsResolver<std::remove_cvref_t<T>>::value;
 
 /**
  * @brief Check if a type is a rejector.
@@ -261,31 +261,48 @@ static constexpr bool IS_RESOLVER = IsResolver<std::remove_cvref_t<T>>::value;
  * @tparam T Type to check.
  */
 template <class T>
-static constexpr bool IS_REJECTOR = std::is_same_v<std::remove_cvref_t<T>, promise::Reject>;
+inline constexpr bool IS_REJECTOR = std::is_same_v<std::remove_cvref_t<T>, promise::Reject>;
 
 /**
- * @brief Helper template to detect resolver-style promises.
+ * @brief Helper template to detect resolver-style callables from their signature.
  *
  * Primary template is std::false_type.
  */
-template <class FUN>
+template <class SIG>
+struct WithResolverSignature : std::false_type {};
+
+/**
+ * @brief Specialization matching a callable whose first parameter is a resolver or rejector.
+ *
+ * This matches the `Resolve<T>` / `Reject` parameter convention used by `MakePromise`,
+ * `MakeRPromise` and the coroutine return type selection.
+ */
+template <class RETURN, class FIRST, class... REST>
+struct WithResolverSignature<RETURN(FIRST, REST...)>
+   : std::bool_constant<IS_RESOLVER<FIRST> || IS_REJECTOR<FIRST>> {};
+
+/**
+ * @brief Helper template to detect resolver-style callables.
+ *
+ * Primary template is std::false_type.
+ */
+template <class FUN, class = void>
 struct WithResolver : std::false_type {};
 
 /**
- * @brief Specialization that detects resolver-style promises.
- *
- * Specializes WithResolver for IPromise<T, true> to inherit from std::true_type.
+ * @brief Specialization extracting the callable signature to detect resolver-driven mode.
  */
-template <class T>
-struct WithResolver<details::IPromise<T, true>> : std::true_type {};
+template <class FUN>
+struct WithResolver<FUN, std::void_t<signature_t<FUN>>>
+   : WithResolverSignature<signature_t<FUN>> {};
 
 /**
- * @brief Check if a promise is resolver-style.
+ * @brief Check if a callable is resolver-style.
  *
  * @tparam FUN Callable type.
  */
 template <class FUN>
-static constexpr bool WITH_RESOLVER = WithResolver<return_t<FUN>>::value;
+inline constexpr bool WITH_RESOLVER = WithResolver<FUN>::value;
 
 /**
  * @brief Helper template to detect resolver types.
@@ -328,7 +345,7 @@ struct HasResolver<std::move_only_function<T(ARG, ARGS...)>>
  * @tparam FUN Callable type.
  */
 template <class FUN>
-static constexpr bool HAS_RESOLVER = HasResolver<FUN>::value;
+inline constexpr bool HAS_RESOLVER = HasResolver<FUN>::value;
 
 /**
  * @brief Helper template to extract the value type from a resolver.
@@ -402,7 +419,7 @@ struct IsWPromise<details::WPromise<T>> : std::true_type {};
  * @tparam FUN Type to check.
  */
 template <class FUN>
-static constexpr bool IS_PROMISE = IsPromise<return_or_void_t<FUN>>::value;
+inline constexpr bool IS_PROMISE = IsPromise<return_or_void_t<FUN>>::value;
 
 /**
  * @brief Check if a type is a promise wrapper.
@@ -410,16 +427,18 @@ static constexpr bool IS_PROMISE = IsPromise<return_or_void_t<FUN>>::value;
  * @tparam FUN Type to check.
  */
 template <class FUN>
-static constexpr bool IS_WPROMISE = IsWPromise<std::remove_cvref_t<FUN>>::value;
+inline constexpr bool IS_WPROMISE = IsWPromise<std::remove_cvref_t<FUN>>::value;
 
 /**
- * @brief Check if a type is a promise function.
+ * @brief Check if a callable produces a promise.
+ *
+ * `Promise<T>` is now the single generic promise type, both for coroutine return types and for
+ * owning handles; any callable returning a promise type is therefore a promise function.
  *
  * @tparam FUN Type to check.
  */
 template <class FUN>
-static constexpr bool IS_PROMISE_FUNCTION =
-  IS_PROMISE<FUN> && !IS_WPROMISE<return_or_void_t<std::remove_cvref_t<FUN>>>;
+inline constexpr bool IS_PROMISE_FUNCTION = IS_PROMISE<FUN>;
 
 /**
  * @brief Get the raw return type of a callable.

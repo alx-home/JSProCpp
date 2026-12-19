@@ -38,7 +38,7 @@ TEMPLATE_LIST_TEST_CASE(
    using T = TestType;
    RunWithTimeout(2s, [&] {
       auto from_resolve_and_reject =
-        MakePromise([](Resolve<T> const& resolve, Reject const&) -> Promise<T, true> {
+        MakePromise([](Resolve<T> const& resolve, Reject const&) -> Promise<T> {
            REQUIRE(resolve(test_types::ValueFromInt<T>(41)));
            co_return;
         });
@@ -46,7 +46,7 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(from_resolve_and_reject.Resolved());
       REQUIRE(from_resolve_and_reject.Value() == test_types::ValueFromInt<T>(41));
 
-      auto from_resolve_only = MakePromise([](Resolve<void> const& resolve) -> Promise<void, true> {
+      auto from_resolve_only = MakePromise([](Resolve<void> const& resolve) -> Promise<void> {
          REQUIRE(resolve());
          co_return;
       });
@@ -116,7 +116,7 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(two_value_args.Value() == test_types::BumpValue(test_types::ValueFromInt<T>(5), 7));
 
       auto resolver_first = MakePromise(
-        [](Resolve<T> const& resolve, T value) -> Promise<T, true> {
+        [](Resolve<T> const& resolve, T value) -> Promise<T> {
            REQUIRE(resolve(test_types::BumpValue(value, 10)));
            co_return;
         },
@@ -126,7 +126,7 @@ TEMPLATE_LIST_TEST_CASE(
       REQUIRE(resolver_first.Value() == test_types::BumpValue(test_types::ValueFromInt<T>(8), 10));
 
       auto resolver_and_reject = MakePromise(
-        [](Resolve<T> const&, Reject const& reject, int code) -> Promise<T, true> {
+        [](Resolve<T> const&, Reject const& reject, int code) -> Promise<T> {
            reject.Apply<TestError>(std::to_string(code));
            co_return;
         },

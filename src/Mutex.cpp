@@ -71,7 +71,7 @@ struct MutexState : std::enable_shared_from_this<MutexState> {
    std::deque<std::shared_ptr<Waiter>> waiters_{};
 
    /** @brief Enqueue or immediately grant one acquisition. */
-   [[nodiscard]] WPromise<void> Lock();
+   [[nodiscard]] Promise<void> Lock();
 
    /** @brief Release ownership held by a LockGuard or by `Mutex::UnLock()`. */
    void UnLock();
@@ -124,7 +124,7 @@ struct LockGuardState : std::enable_shared_from_this<LockGuardState> {
    LockGuardState& operator=(LockGuardState const&) = delete;
 
    /** @brief Acquires the mutex; the returned promise supports cancellation while queued. */
-   [[nodiscard]] WPromise<void> Lock();
+   [[nodiscard]] Promise<void> Lock();
 
    /** @brief Whether this guard currently owns the lock. */
    [[nodiscard]] bool OwnsLock() const noexcept;
@@ -146,18 +146,18 @@ struct LockGuardState : std::enable_shared_from_this<LockGuardState> {
  * @brief Holds the inner acquisition of a forwarding operation so outer cancellation can reach it.
  */
 struct CancelSlot {
-   std::mutex                      mutex_{};
-   bool                            cancelled_{false};
-   std::shared_ptr<WPromise<void>> inner_{};
+   std::mutex                     mutex_{};
+   bool                           cancelled_{false};
+   std::shared_ptr<Promise<void>> inner_{};
 
-   void Set(WPromise<void> const& promise) {
+   void Set(Promise<void> const& promise) {
       bool cancel_now = false;
       {
          std::scoped_lock lock{mutex_};
          if (cancelled_) {
             cancel_now = true;
          } else {
-            inner_ = std::make_shared<WPromise<void>>(promise);
+            inner_ = std::make_shared<Promise<void>>(promise);
          }
       }
 
@@ -167,7 +167,7 @@ struct CancelSlot {
    }
 
    void Cancel() noexcept {
-      std::shared_ptr<WPromise<void>> target{};
+      std::shared_ptr<Promise<void>> target{};
       {
          std::scoped_lock lock{mutex_};
          cancelled_ = true;
@@ -180,9 +180,9 @@ struct CancelSlot {
    }
 };
 
-WPromise<void>
+Promise<void>
 MutexState::Lock() {
-   auto [promise, resolve, reject] = WPromise<void>::Create();
+   auto [promise, resolve, reject] = Promise<void>::Create();
 
    auto waiter               = std::make_shared<Waiter>();
    waiter->resolve_          = std::move(resolve);
@@ -517,19 +517,19 @@ LockGuardState::OnGuardDestroyed() noexcept {
    }
 }
 
-WPromise<void>
+Promise<void>
 LockGuardState::Lock() {
    auto const flags = flags_.load();
    if ((flags & ALIVE) == 0) {
-      return WPromise<void>::Reject<Exception>("LockGuard is no longer alive");
+      return Promise<void>::Reject<Exception>("LockGuard is no longer alive");
    }
 
    if ((flags & OWNED) != 0) {
-      return WPromise<void>::Reject<Exception>("LockGuard already owns the lock");
+      return Promise<void>::Reject<Exception>("LockGuard already owns the lock");
    }
 
    auto self  = shared_from_this();
-   auto inner = std::make_shared<WPromise<void>>(mutex_state_->Lock());
+   auto inner = std::make_shared<Promise<void>>(mutex_state_->Lock());
 
    auto result = (*inner).Then([self]() {
       if (!self->TryMarkOwned()) {
@@ -566,9 +566,9 @@ Mutex::~Mutex() {
 
 /** @brief Dereferences to the underlying promise.
  *
- * @return A copy of the underlying WPromise<void>.
+ * @return A copy of the underlying Promise<void>.
  */
-WPromise<void>
+Promise<void>
 Mutex::operator*() {
    return Lock();
 }
@@ -576,7 +576,7 @@ Mutex::operator*() {
 /**
  * @brief Acquires the mutex for the current coroutine.
  */
-WPromise<void>
+Promise<void>
 Mutex::Lock() {
    return state_->Lock();
 }
@@ -601,17 +601,17 @@ LockGuard::LockGuard(Mutex& mutex, UnlockCallback unlock)
    : state_(std::make_shared<detail::LockGuardState>(mutex, std::move(unlock))) {}
 
 /** @brief Creates a LockGuard and acquires the mutex. */
-WPromise<LockGuard>
+Promise<LockGuard>
 LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) {
    auto guard = std::make_shared<LockGuard>(mutex, std::move(unlock));
 
    if (defer_lock) {
-      return WPromise<LockGuard>::Resolve(std::move(*guard));
+      return Promise<LockGuard>::Resolve(std::move(*guard));
    }
 
-   auto [promise, resolve, reject] = WPromise<LockGuard>::Create();
+   auto [promise, resolve, reject] = Promise<LockGuard>::Create();
 
-   auto inner = std::make_shared<WPromise<void>>(guard->Lock());
+   auto inner = std::make_shared<Promise<void>>(guard->Lock());
 
    auto chain = (*inner)
                   .Then([guard, resolve = std::move(resolve)]() mutable {
@@ -624,12 +624,12 @@ LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) {
    // Keep the inner handle and the continuation chain alive for as long as the returned promise
    // exists; dropping the returned promise cancels the queued acquisition through `inner`.
    struct Bridge {
-      Bridge(std::shared_ptr<WPromise<void>> inner_handle, WPromise<void>&& continuation)
+      Bridge(std::shared_ptr<Promise<void>> inner_handle, Promise<void>&& continuation)
          : inner_(std::move(inner_handle))
          , chain_(std::move(continuation)) {}
 
-      std::shared_ptr<WPromise<void>> inner_{};
-      WPromise<void>                  chain_;
+      std::shared_ptr<Promise<void>> inner_{};
+      Promise<void>                  chain_;
    };
    auto bridge = std::make_shared<Bridge>(inner, std::move(chain));
 
@@ -687,20 +687,20 @@ LockGuard::OwnsLock() const {
 }
 
 /** @brief Acquires the mutex for the current coroutine. */
-WPromise<void>
+Promise<void>
 LockGuard::Lock() {
    if (!state_) {
-      return WPromise<void>::Reject<Exception>("LockGuard has no mutex");
+      return Promise<void>::Reject<Exception>("LockGuard has no mutex");
    }
 
    return state_->Lock();
 }
 
-WPromise<void>
-LockGuard::ReacquireAfter(WPromise<void> wait) {
+Promise<void>
+LockGuard::ReacquireAfter(Promise<void> wait) {
    auto guard_state = state_;
    if (!guard_state) {
-      return WPromise<void>::Reject<Exception>("LockGuard has no mutex");
+      return Promise<void>::Reject<Exception>("LockGuard has no mutex");
    }
 
    if (guard_state->OwnsLock()) {

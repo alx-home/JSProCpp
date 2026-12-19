@@ -6,7 +6,7 @@ TEST_CASE("Pool and MessageQueue reject dispatch after stop", "[Pool][MessageQue
    promise::Pool<2>      pool{"promise-pool-test"};
    promise::MessageQueue queue{"promise-queue-stopped"};
 
-   WPromise flow{[&]() -> Promise<void> {
+   Promise flow{[&]() -> Promise<void> {
       auto pool_value = pool.Dispatch([] {
          return 9;
       });

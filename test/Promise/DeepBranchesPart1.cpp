@@ -90,20 +90,20 @@ TEMPLATE_LIST_TEST_CASE(
 }
 
 TEMPLATE_LIST_TEST_CASE(
-  "WPromise create and v detach type erased paths",
+  "Promise create and v detach type erased paths",
   "[Promise][DeepBranches]",
   Matrix::PromiseValueTypes
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto [created, resolve, reject] = WPromise<T>::Create();
+      auto [created, resolve, reject] = Promise<T>::Create();
       REQUIRE_FALSE(created.Done());
       REQUIRE((*resolve)(test_types::ValueFromInt<T>(404)));
       REQUIRE_FALSE((*reject)(std::make_exception_ptr(TestError{"ignored"})));
       REQUIRE(created.Resolved());
       REQUIRE(created.Value() == test_types::ValueFromInt<T>(404));
 
-      auto [pending, resolve_pending, reject_pending] = WPromise<T>::Create();
+      auto [pending, resolve_pending, reject_pending] = Promise<T>::Create();
       auto erased = std::move(pending).template ToPointer<promise::VPromise>();
       std::move(*erased).VDetach();
       REQUIRE((*resolve_pending)(test_types::ValueFromInt<T>(505)));

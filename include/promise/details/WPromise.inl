@@ -158,6 +158,7 @@ WPromise<T>::VAwaitable::await_ready() const {
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
+        details->EnsureStarted();
         return details->await_ready();
      },
      details_
@@ -220,6 +221,7 @@ WPromise<T>::Awaitable::await_ready() const {
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
+        details->EnsureStarted();
         return details->await_ready();
      },
      details_

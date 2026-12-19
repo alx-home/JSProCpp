@@ -33,7 +33,7 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto p = WPromise{[]() -> Promise<T> {
+      auto p = Promise{[]() -> Promise<T> {
                   co_return test_types::ValueFromInt<T>(0);
                }}
                  .Then([](T const& value) -> Promise<T> {
@@ -79,7 +79,7 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto p = WPromise{[]() -> Promise<T> {
+      auto p = Promise{[]() -> Promise<T> {
                   co_return test_types::ValueFromInt<T>(0);
                }}
                  .Then([](T const& value) {
@@ -137,7 +137,7 @@ TEST_CASE("Complex Then Catch Finally chain matches old promise_test flow", "[Pr
                  .Catch([](FinallyError const&) -> Promise<double> {
                     co_return 300;
                  })
-                 .Then([](Resolve<int> const& resolve, double value) -> Promise<int, true> {
+                 .Then([](Resolve<int> const& resolve, double value) -> Promise<int> {
                     REQUIRE(resolve(static_cast<int>(value) + 3));
                     co_return;
                  });
@@ -282,15 +282,15 @@ TEST_CASE("Race rejection flows through Catch into optional variant", "[Promise]
       auto [delay, resolve, reject] = promise::Create<void>();
 
       auto raced = promise::Race(
-                     WPromise{[]() -> Promise<double> {
+                     Promise{[]() -> Promise<double> {
                         throw TestError("race failure");
                         co_return 0.0;
                      }},
-                     WPromise{[&delay]() -> Promise<double> {
+                     Promise{[&delay]() -> Promise<double> {
                         co_await delay;
                         co_return 2.0;
                      }},
-                     WPromise{[&delay]() -> Promise<int> {
+                     Promise{[&delay]() -> Promise<int> {
                         co_await delay;
                         co_return 3;
                      }}
@@ -317,8 +317,8 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      std::function<Promise<T, true>(Resolve<T> const&, Reject const&)> resolver_factory =
-        [](Resolve<T> const&, Reject const&) -> Promise<T, true> {
+      std::function<Promise<T>(Resolve<T> const&, Reject const&)> resolver_factory =
+        [](Resolve<T> const&, Reject const&) -> Promise<T> {
          co_return;
       };
 
@@ -351,11 +351,11 @@ TEMPLATE_LIST_TEST_CASE(
 ) {
    using T = TestType;
    RunWithTimeout(2s, [&] {
-      auto pointer = WPromise{[]() -> Promise<void> {
+      auto pointer = Promise{[]() -> Promise<void> {
                         co_return;
                      }}.ToPointer();
 
-      auto waiter = WPromise{[pointer]() -> Promise<T> {
+      auto waiter = Promise{[pointer]() -> Promise<T> {
          co_await pointer->VAwait();
          co_return test_types::ValueFromInt<T>(1);
       }};

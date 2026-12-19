@@ -88,7 +88,7 @@ TEST_CASE(
    RunWithTimeout(2s, [] {
       promise::Mutex     mutex;
       promise::LockGuard waiter{mutex};
-      WPromise<void>     waiter_lock = WPromise<void>::Resolve();
+      Promise<void>      waiter_lock = Promise<void>::Resolve();
 
       {
          promise::LockGuard owner{mutex};
@@ -118,7 +118,7 @@ TEST_CASE(
    RunWithTimeout(2s, [] {
       promise::Mutex     mutex;
       promise::LockGuard waiter{mutex};
-      WPromise<void>     waiter_lock = WPromise<void>::Resolve();
+      Promise<void>      waiter_lock = Promise<void>::Resolve();
 
       {
          promise::LockGuard owner{mutex};
@@ -283,7 +283,7 @@ TEST_CASE(
       auto waiter_lock = waiter.Lock();
       REQUIRE_FALSE(waiter_lock.Done());
 
-      auto waiter_task = WPromise{[&]() -> Promise<void> {
+      auto waiter_task = Promise{[&]() -> Promise<void> {
          co_await waiter_lock;
       }};
       REQUIRE_FALSE(waiter_task.Done());
@@ -323,7 +323,7 @@ TEST_CASE(
    RunWithTimeout(2s, [] {
       promise::Mutex   mutex;
       std::atomic<int> unlock_calls{0};
-      auto             waiter_lock = WPromise<void>::Resolve();
+      auto             waiter_lock = Promise<void>::Resolve();
 
       promise::LockGuard waiter{mutex};
 
@@ -579,7 +579,7 @@ TEST_CASE(
       auto wait_with_lock = cv.Wait(waiter_lock);
 
       bool resumed = false;
-      auto waiter  = WPromise{[&]() -> Promise<void> {
+      auto waiter  = Promise{[&]() -> Promise<void> {
          co_await wait_with_lock;
          resumed = true;
       }};
@@ -615,7 +615,7 @@ TEST_CASE(
       auto wait_with_lock = cv.Wait(waiter_lock);
 
       bool caught = false;
-      auto waiter = WPromise{[&]() -> Promise<void> {
+      auto waiter = Promise{[&]() -> Promise<void> {
          try {
             co_await wait_with_lock;
          } catch (TestError const&) {
@@ -747,7 +747,7 @@ TEST_CASE(
       REQUIRE(first.OwnsLock());
 
       bool second_resumed = false;
-      auto waiter         = WPromise{[&]() mutable -> Promise<void> {
+      auto waiter         = Promise{[&]() mutable -> Promise<void> {
          co_await second.Lock();
          second_resumed = true;
       }};
@@ -776,7 +776,7 @@ TEST_CASE(
       CVPromise         cv;
       std::atomic<bool> resumed{false};
 
-      auto waiter = WPromise{[&]() -> Promise<void> {
+      auto waiter = Promise{[&]() -> Promise<void> {
          co_await *cv;
          resumed.store(true);
       }};
@@ -973,8 +973,8 @@ TEST_CASE(
       auto           owner = mutex.Lock();
       REQUIRE(owner.Done());
 
-      bool                          chain_ran = false;
-      std::optional<WPromise<void>> chained{};
+      bool                         chain_ran = false;
+      std::optional<Promise<void>> chained{};
       {
          auto pending = mutex.Lock();
          REQUIRE_FALSE(pending.Done());
@@ -1010,7 +1010,7 @@ TEST_CASE("Assigning over a pending Mutex::Lock handle cancels it", "[Synchroniz
       auto pending = mutex.Lock();
       REQUIRE_FALSE(pending.Done());
 
-      pending = WPromise<void>::Resolve();
+      pending = Promise<void>::Resolve();
       REQUIRE(pending.Resolved());
       REQUIRE(mutex.OwnsLock());
 
@@ -1159,7 +1159,7 @@ TEST_CASE(
          REQUIRE(owner_lock.Done());
 
          promise::LockGuard waiter{mutex};
-         auto               pending = std::make_shared<WPromise<void>>(waiter.Lock());
+         auto               pending = std::make_shared<Promise<void>>(waiter.Lock());
          REQUIRE_FALSE(pending->Done());
 
          std::atomic<bool> go{false};

@@ -50,7 +50,7 @@ TEST_CASE("Pool no-arg Dispatch overloads and stop paths", "[Pool]") {
       auto delayed       = pool.Dispatch(1ms);
       auto delayed_until = pool.Dispatch(std::chrono::steady_clock::now() + 1ms);
 
-      auto waiter = WPromise{[&]() -> Promise<void> {
+      auto waiter = Promise{[&]() -> Promise<void> {
          co_await immediate;
          co_await delayed;
          co_await delayed_until;

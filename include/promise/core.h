@@ -29,26 +29,33 @@ SOFTWARE.
 #include "core/helpers.h"
 
 /**
- * @brief Type alias for promise implementation details.
+ * @brief Generic promise type: coroutine return type and owning handle.
+ *
+ * Use `Promise<T>` everywhere:
+ * - as the return type of coroutine functions (`co_return`), resolver-driven or not,
+ * - as the owning, awaitable handle returned by functions and helpers.
+ *
+ * The type never depends on the resolver mode. When `Promise<T>` is used as a coroutine return
+ * type, the coroutine machinery selects the resolver-less or resolver-driven promise type from
+ * the function parameters (`Resolve<T>` / `Reject` parameters select resolver-driven mode).
  *
  * @tparam T The value type that the promise resolves to (defaults to void).
- * @tparam WITH_RESOLVER Whether the promise uses an external resolver (defaults to false).
- *
- * This is an alias to the internal promise implementation details class.
  */
-template <class T = void, bool WITH_RESOLVER = false>
-using Promise = promise::details::IPromise<T, WITH_RESOLVER>;
+template <class T = void>
+using Promise = promise::details::WPromise<T>;
 
+#if defined(JSPROCPP_LEGACY_WPROMISE)
 /**
- * @brief Type alias for promise implementation with ownership.
+ * @brief Legacy alias for the owning promise handle.
+ *
+ * Enabled with the `JSPROCPP_ENABLE_LEGACY_WPROMISE` CMake option to keep existing code using
+ * `WPromise<T>` working. New code should use `Promise<T>`.
  *
  * @tparam T The value type that the promise resolves to (defaults to void).
- *
- * This is a wrapper around the internal promise implementation that manages
- * shared ownership and provides awaitable semantics.
  */
 template <class T = void>
 using WPromise = promise::details::WPromise<T>;
+#endif
 
 /**
  * @brief Public resolve handle alias.

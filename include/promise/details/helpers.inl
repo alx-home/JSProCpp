@@ -51,7 +51,7 @@ SOFTWARE.
  */
 template <class FUN, class... ARGS>
    requires(!promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>)
-static constexpr auto
+constexpr auto
 MakePromise(FUN&& func, ARGS&&... args) {
    return MakePromise(
      std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
@@ -91,7 +91,7 @@ namespace details {
  * @return Tuple of non void resolved values.
  */
 template <class... PROMISE>
-static constexpr auto
+constexpr auto
 All(PROMISE&&... promise) {
    using RETURN = decltype(std::tuple_cat(
      std::declval<std::conditional_t<
@@ -101,7 +101,7 @@ All(PROMISE&&... promise) {
    ));
 
    return MakePromise(
-     [... promise = std::forward<PROMISE>(promise)]() mutable -> details::IPromise<RETURN> {
+     [... promise = std::forward<PROMISE>(promise)]() mutable -> details::WPromise<RETURN> {
         co_return std::tuple_cat(co_await [](auto&& promise) constexpr {
            if constexpr (std::is_void_v<return_t<decltype(promise)>>) {
               return std::forward<decltype(promise)>(promise).Then([]() constexpr {
@@ -131,13 +131,13 @@ template <class CONTAINER>
      IS_WPROMISE<typename std::remove_cvref_t<CONTAINER>::value_type>
      && requires(CONTAINER c) { c.size(); }
    )
-static constexpr auto
+constexpr auto
 All(CONTAINER&& promises) {
    using RETURN = return_t<typename std::remove_cvref_t<CONTAINER>::value_type>;
 
    if constexpr (std::is_void_v<RETURN>) {
       return MakePromise(
-        [promises = std::forward<CONTAINER>(promises)]() mutable -> details::IPromise<void> {
+        [promises = std::forward<CONTAINER>(promises)]() mutable -> details::WPromise<void> {
            for (auto const& promise : promises) {
               co_await promise;
            }
@@ -148,7 +148,7 @@ All(CONTAINER&& promises) {
    } else {
       return MakePromise(
         [promises =
-           std::forward<CONTAINER>(promises)]() mutable -> details::IPromise<std::vector<RETURN>> {
+           std::forward<CONTAINER>(promises)]() mutable -> details::WPromise<std::vector<RETURN>> {
            std::vector<RETURN> results{};
            results.reserve(promises.size());
 
@@ -172,7 +172,7 @@ All(CONTAINER&& promises) {
  * @return Tuple of non void resolved values.
  */
 template <class... PROMISE>
-static constexpr auto
+constexpr auto
 All(PROMISE&&... promise) {
    return details::All([]<class PROMISE2>(PROMISE2&& promise) constexpr {
       if constexpr (IS_WPROMISE<std::remove_cvref_t<PROMISE2>>) {
@@ -192,7 +192,7 @@ All(PROMISE&&... promise) {
  */
 template <class CONTAINER>
    requires(IS_WPROMISE<typename std::remove_cvref_t<CONTAINER>::value_type>)
-static constexpr auto
+constexpr auto
 All(CONTAINER&& promises) {
    return details::All(std::forward<CONTAINER>(promises));
 }
@@ -254,10 +254,10 @@ namespace details {
  * @return Variant of resolved values (std::optional if any promise is void).
  */
 template <class... PROMISES>
-static constexpr auto
+constexpr auto
 Race(PROMISES&&... promise) {
-   static constexpr auto IS_VOID  = (std::is_void_v<return_t<PROMISES>> && ...);
-   static constexpr auto HAS_VOID = (std::is_void_v<return_t<PROMISES>> || ...);
+   constexpr auto IS_VOID  = (std::is_void_v<return_t<PROMISES>> && ...);
+   constexpr auto HAS_VOID = (std::is_void_v<return_t<PROMISES>> || ...);
 
    using RaceReturn = std::remove_cvref_t<std::remove_pointer_t<decltype([] constexpr {
       if constexpr (IS_VOID) {
@@ -299,7 +299,7 @@ Race(PROMISES&&... promise) {
  * @return Variant of resolved values (std::optional if any promise is void).
  */
 template <class... PROMISES>
-static constexpr auto
+constexpr auto
 Race(PROMISES&&... promise) {
    static_assert(sizeof...(PROMISES) > 0, "Race cannot be called with zero promises !");
 
@@ -323,8 +323,8 @@ Race(PROMISES&&... promise) {
  * @return Constructed promise.
  */
 template <class FUN, class... ARGS>
-   requires(promise::IS_FUNCTION<FUN> && promise::IS_PROMISE<FUN> && !promise::IS_WPROMISE<FUN>)
-static constexpr auto
+   requires(promise::IS_FUNCTION<FUN> && promise::IS_PROMISE_FUNCTION<FUN>)
+constexpr auto
 MakePromise(FUN&& func, ARGS&&... args) {
    using namespace promise;
 
@@ -342,8 +342,8 @@ MakePromise(FUN&& func, ARGS&&... args) {
  * @return Constructed promise.
  */
 template <class FUN, class... ARGS>
-   requires(promise::IS_FUNCTION<FUN> && (!promise::IS_PROMISE<FUN> || promise::IS_WPROMISE<FUN>))
-static constexpr auto
+   requires(promise::IS_FUNCTION<FUN> && !promise::IS_PROMISE_FUNCTION<FUN>)
+constexpr auto
 MakePromise(FUN&& func, ARGS&&... args) {
    using namespace promise;
    using Return = std::remove_cvref_t<std::remove_pointer_t<decltype([] constexpr {
@@ -412,7 +412,7 @@ MakePromise(FUN&& func, ARGS&&... args) {
  */
 template <class FUN, class... ARGS>
    requires(promise::IS_FUNCTION<FUN> && promise::WITH_RESOLVER<FUN>)
-static constexpr auto
+constexpr auto
 MakeRPromise(FUN&& func, ARGS&&... args) {
    using namespace promise;
 
@@ -434,7 +434,7 @@ template <class FUN, class... ARGS>
      !promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>
      && promise::WITH_RESOLVER<FUN>
    )
-static constexpr auto
+constexpr auto
 MakeRPromise(FUN&& func, ARGS&&... args) {
    return MakeRPromise(
      std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
@@ -448,7 +448,7 @@ MakeRPromise(FUN&& func, ARGS&&... args) {
  * @return Tuple (resolver, resolve, reject).
  */
 template <class T>
-static constexpr auto
+constexpr auto
 MakeResolver() {
    auto [resolver, resolve, reject] = promise::Resolver<T>::Create();
    return std::make_tuple(std::move(resolver), std::move(resolve), std::move(reject));
@@ -462,9 +462,8 @@ namespace promise {
  * @return Tuple (promise, resolve, reject).
  */
 template <class T>
-static constexpr std::
-  tuple<details::WPromise<T>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
-  Create() {
+constexpr std::tuple<details::WPromise<T>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
+Create() {
    return details::Promise<T>::Create();
 }
 

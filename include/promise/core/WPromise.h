@@ -59,6 +59,14 @@ public:
    /** @brief Promise resolved value type. */
    using return_type = T;
 
+   /**
+    * @brief Default coroutine promise type for resolver-less coroutines returning `Promise<T>`.
+    *
+    * Resolver-driven coroutines are selected by the `std::coroutine_traits` specialization below
+    * when the coroutine function takes `Resolve<T>` or `Reject` parameters.
+    */
+   using promise_type = typename promise::Handle<T, false>::CoroutinePromiseType;
+
    /** @brief Copy constructor; the new handle shares ownership of the promise state. */
    WPromise(WPromise const& other);
 
@@ -730,3 +738,52 @@ private:
 };
 
 }  // namespace promise::details
+
+namespace std {
+/**
+ * @brief Selects the internal coroutine promise type for the generic `Promise<T>` return type.
+ *
+ * Only the first explicit parameter decides whether the coroutine is resolver-driven: a first
+ * parameter of type `Resolve<T>` or `Reject` selects the resolver-driven promise type, every
+ * other coroutine returning `Promise<T>` is resolver-less.
+ *
+ * For non-static member functions and lambdas, the compiler prepends the implicit object
+ * parameter (a reference to the class type) to ARGS..., so it is skipped when locating the first
+ * explicit parameter.
+ */
+template <class T, class... ARGS>
+struct coroutine_traits<promise::details::WPromise<T>, ARGS...> {
+private:
+   template <class ARG>
+   static constexpr bool IS_RESOLVER_CONTEXT =
+     promise::IS_RESOLVER<ARG> || promise::IS_REJECTOR<ARG>;
+
+   template <class... CONTEXT>
+   struct FirstParameter {
+      using type = void;
+   };
+
+   template <class FIRST, class... REST>
+   struct FirstParameter<FIRST, REST...> {
+      using type = FIRST;
+   };
+
+   template <class OBJECT, class FIRST, class... REST>
+      requires(
+        std::is_reference_v<OBJECT> && std::is_class_v<std::remove_cvref_t<OBJECT>>
+        && !IS_RESOLVER_CONTEXT<OBJECT>
+      )
+   struct FirstParameter<OBJECT, FIRST, REST...> {
+      using type = FIRST;
+   };
+
+   using FIRST_PARAMETER = typename FirstParameter<ARGS...>::type;
+
+public:
+   static constexpr bool WITH_RESOLVER = IS_RESOLVER_CONTEXT<FIRST_PARAMETER>;
+   using promise_type                  = std::conditional_t<
+     WITH_RESOLVER,
+     typename promise::Handle<T, true>::CoroutinePromiseType,
+     typename promise::Handle<T, false>::CoroutinePromiseType>;
+};
+}  // namespace std

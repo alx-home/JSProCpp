@@ -55,7 +55,7 @@ struct Exception : std::runtime_error {
  * @return Tuple of resolved values (std::nullopt_t for void).
  */
 template <class... PROMISE>
-static constexpr auto All(PROMISE&&... promise);
+constexpr auto All(PROMISE&&... promise);
 
 namespace details {
 /**

@@ -32,7 +32,7 @@ TEST_CASE("MessageQueue dispatch runs work and resolves on queue thread", "[Mess
    std::atomic<int>  awaited_value{0};
    std::atomic<int>  stored_value{0};
 
-   auto flow = WPromise{[&]() -> Promise<void> {
+   auto flow = Promise{[&]() -> Promise<void> {
       auto dispatched = queue.Dispatch([&queue, &ran_on_queue_thread]() {
          ran_on_queue_thread.store(std::this_thread::get_id() == queue.ThreadId());
          return 42;
@@ -63,7 +63,7 @@ TEST_CASE("Ensure co_await verifies thread ID consistency in MessageQueue", "[Me
    // the observation and assert from the test thread.
    std::atomic<bool> on_queue_thread{false};
 
-   WPromise promise{[&]() -> Promise<void> {
+   Promise promise{[&]() -> Promise<void> {
       co_await queue.Ensure();
       on_queue_thread = (std::this_thread::get_id() == queue.ThreadId());
    }};

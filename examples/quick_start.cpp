@@ -5,7 +5,7 @@
 
 int
 main() {
-   WPromise demo{[]() -> Promise<int> {
+   Promise demo{[]() -> Promise<int> {
       co_return 21;
    }};
 

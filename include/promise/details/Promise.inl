@@ -53,6 +53,36 @@ Promise<T, WITH_RESOLVER>::Promise(handle_type handle)
    this->AttachParent();
 }
 
+template <class T, bool WITH_RESOLVER>
+bool
+Promise<T, WITH_RESOLVER>::NeedsStart() const noexcept {
+   std::shared_lock lock{this->mutex_};
+   return !this->resolver_;
+}
+
+template <class T, bool WITH_RESOLVER>
+void
+Promise<T, WITH_RESOLVER>::EnsureStarted() {
+   if (!NeedsStart()) {
+      return;
+   }
+
+   auto resolver = std::get<0>(Resolver<T>::Create());
+   AttachAndStart(std::move(resolver), nullptr);
+}
+
+template <class T, bool WITH_RESOLVER>
+void
+Promise<T, WITH_RESOLVER>::AttachAndStart(
+  std::shared_ptr<Resolver<T>> resolver,
+  std::unique_ptr<Function>    function
+) {
+   resolver->promise_ = this->shared_from_this();
+   this->resolver_    = std::move(resolver);
+   this->function_    = std::move(function);
+   this->handle_();
+}
+
 /**
  * @brief Destructor for the Promise class.
  *
@@ -671,8 +701,7 @@ Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & {
 
                   return MakePromise(
                     [ex,
-                     invoke =
-                       std::move(invoke)]() mutable -> details::IPromise<invoke_value_t, false> {
+                     invoke = std::move(invoke)]() mutable -> details::WPromise<invoke_value_t> {
                        co_return co_await invoke(ex);
                     }
                   );
@@ -1334,18 +1363,25 @@ Promise<T, WITH_RESOLVER>::CreateImpl(FUN&& func, ARGS&&... args) {
       }
    }();
 
-   {
-      using PromisePtr = std::shared_ptr<typename return_t<FUN>::Details>;
-      assert(std::holds_alternative<PromisePtr>(promise.details_));
-      assert(std::get<PromisePtr>(promise.details_));
+   // The callable either returns a coroutine object (suspended at its initial suspend point, no
+   // resolver attached yet) or an already constructed promise handle. Only an unstarted coroutine
+   // needs the resolver and the owning callable attached, then resumed.
+   bool const needs_start = std::visit(
+     [](auto const& state) constexpr {
+        return state && state->NeedsStart();
+     },
+     promise.details_
+   );
 
-      auto const details = std::get<PromisePtr>(promise.details_);
-      resolver->promise_ = details;
-
-      details->resolver_ = std::move(resolver);
-      details->function_ = std::move(holder);
-
-      details->handle_();
+   if (needs_start) {
+      std::visit(
+        [&](auto const& state) constexpr {
+           if (state) {
+              state->AttachAndStart(std::move(resolver), std::move(holder));
+           }
+        },
+        promise.details_
+      );
    }
 
    if constexpr (RPROMISE) {
