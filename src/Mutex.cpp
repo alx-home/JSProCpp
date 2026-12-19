@@ -93,6 +93,13 @@ struct MutexState : std::enable_shared_from_this<MutexState> {
    void CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) noexcept;
 
 private:
+   /** @brief Outcome of classifying a cancellation request under the state lock. */
+   enum class CancelOutcome {
+      DONE,          /**< Nothing left to do. */
+      REJECT_QUEUED, /**< The waiter was queued and has been unlinked. */
+      GRANTED,       /**< The waiter was granted while its owner was abandoned. */
+   };
+
    /** @brief Pop the next queued waiter and mark it Granted. Requires `mutex`. */
    [[nodiscard]] std::shared_ptr<Waiter> PopNextLocked() noexcept;
 
@@ -101,6 +108,21 @@ private:
 
    /** @brief Pass ownership to the next queued waiter, or free the mutex if none remains. */
    void AdvanceOwnership() noexcept;
+
+   /** @brief Unlink a queued waiter or decide whether a granted one must be abandoned.
+    * Requires `mutex`.
+    */
+   [[nodiscard]] CancelOutcome
+   ClassifyCancelLocked(std::shared_ptr<Waiter> const& waiter, bool abandoned) noexcept;
+
+   /** @brief Reject a waiter that was cancelled while still queued. */
+   static void RejectQueued(std::shared_ptr<Waiter> const& waiter) noexcept;
+
+   /** @brief Handle abandonment of a waiter whose grant is already in flight. */
+   void AbandonGranted(std::shared_ptr<Waiter> const& waiter) noexcept;
+
+   /** @brief Record a lost resolution race; returns true when ownership must be advanced now. */
+   [[nodiscard]] bool MarkReleaseAfterResolve(std::shared_ptr<Waiter> const& waiter) noexcept;
 };
 
 /**
@@ -336,45 +358,62 @@ MutexState::AdvanceOwnership() noexcept {
 }
 // GCOVR_EXCL_STOP
 
-void
-MutexState::CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) noexcept {
-   bool reject_queued = false;
-   {
-      std::scoped_lock lock{mutex_};
-      if (waiter->phase_ == Phase::QUEUED) {  // GCOVR_EXCL_BR_LINE
-         waiter->phase_ = Phase::CANCELLED;
+MutexState::CancelOutcome
+MutexState::ClassifyCancelLocked(std::shared_ptr<Waiter> const& waiter, bool abandoned) noexcept {
+   if (waiter->phase_ == Phase::QUEUED) {  // GCOVR_EXCL_BR_LINE
+      waiter->phase_ = Phase::CANCELLED;
 
-         auto const it = std::ranges::find(waiters_, waiter);
-         if (it != waiters_.end()) {  // GCOVR_EXCL_BR_LINE
-            waiters_.erase(it);
-         }
-
-         // GCOVR_EXCL_START race-only grant/abandon arbitration
-         reject_queued = true;
-      } else if (waiter->phase_ == Phase::GRANTED) {
-         // Explicit cancellation loses to a grant that is already being delivered: the consumer
-         // receives ownership normally. Abandonment (no consumer remains) must make sure ownership
-         // is not left with a rejected or unobserved promise.
-         if (!abandoned) {
-            return;
-         }
-      } else {
-         return;
+      auto const it = std::ranges::find(waiters_, waiter);
+      if (it != waiters_.end()) {  // GCOVR_EXCL_BR_LINE
+         waiters_.erase(it);
       }
-   }
-   // GCOVR_EXCL_STOP
 
-   if (reject_queued) {  // GCOVR_EXCL_BR_LINE
-      try {
-         if (waiter->reject_) {  // GCOVR_EXCL_BR_LINE
-            (*waiter->reject_)(waiter->cancel_reason_);
-         }
-      } catch (...) {  // GCOVR_EXCL_LINE
-      }  // GCOVR_EXCL_LINE
-      return;
+      return CancelOutcome::REJECT_QUEUED;
    }
 
    // GCOVR_EXCL_START race-only grant/abandon arbitration
+   // Explicit cancellation loses to a grant that is already being delivered: the consumer receives
+   // ownership normally. Abandonment (no consumer remains) must make sure ownership is not left
+   // with a rejected or unobserved promise.
+   if (waiter->phase_ == Phase::GRANTED && abandoned) {
+      return CancelOutcome::GRANTED;
+   }
+   // GCOVR_EXCL_STOP
+
+   return CancelOutcome::DONE;  // GCOVR_EXCL_LINE
+}
+
+void
+MutexState::RejectQueued(std::shared_ptr<Waiter> const& waiter) noexcept {
+   try {
+      if (waiter->reject_) {  // GCOVR_EXCL_BR_LINE
+         (*waiter->reject_)(waiter->cancel_reason_);
+      }
+   } catch (...) {  // GCOVR_EXCL_LINE
+   }  // GCOVR_EXCL_LINE
+}
+
+// GCOVR_EXCL_START race-only grant/abandon arbitration
+bool
+MutexState::MarkReleaseAfterResolve(std::shared_ptr<Waiter> const& waiter) noexcept {
+   std::scoped_lock lock{mutex_};
+
+   if (waiter->phase_ == Phase::SETTLED) {
+      return true;
+   }
+
+   if (waiter->phase_ == Phase::GRANTED) {
+      waiter->release_after_resolve_ = true;
+      return false;
+   }
+
+   return waiter->phase_ != Phase::CANCELLED;
+}
+// GCOVR_EXCL_STOP
+
+// GCOVR_EXCL_START race-only grant/abandon arbitration
+void
+MutexState::AbandonGranted(std::shared_ptr<Waiter> const& waiter) noexcept {
    // Granted + abandoned: try to reject before the grant thread resolves the promise.
    bool rejected = false;
    try {
@@ -388,25 +427,28 @@ MutexState::CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) 
       return;
    }
 
-   // Resolution won the race. Tell the grant thread to release ownership once it observes this,
-   // or release it ourselves if the grant thread already settled.
-   bool advance_now = false;
+   // Resolution won the race. Tell the grant thread to release ownership once it observes this, or
+   // release it ourselves if the grant thread already settled.
+   if (MarkReleaseAfterResolve(waiter)) {
+      AdvanceOwnership();
+   }
+}
+// GCOVR_EXCL_STOP
+
+void
+MutexState::CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) noexcept {
+   CancelOutcome outcome = CancelOutcome::DONE;
    {
       std::scoped_lock lock{mutex_};
-
-      if (waiter->phase_ == Phase::SETTLED) {
-         advance_now = true;
-      } else if (waiter->phase_ == Phase::GRANTED) {
-         waiter->release_after_resolve_ = true;
-      } else if (waiter->phase_ == Phase::CANCELLED) {
-         return;
-      } else {
-         advance_now = true;
-      }
+      outcome = ClassifyCancelLocked(waiter, abandoned);
    }
 
-   if (advance_now) {
-      AdvanceOwnership();
+   if (outcome == CancelOutcome::REJECT_QUEUED) {  // GCOVR_EXCL_BR_LINE
+      RejectQueued(waiter);
+   }
+   // GCOVR_EXCL_START race-only grant/abandon arbitration
+   else if (outcome == CancelOutcome::GRANTED) {
+      AbandonGranted(waiter);
    }
    // GCOVR_EXCL_STOP
 }

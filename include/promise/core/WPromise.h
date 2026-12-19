@@ -902,8 +902,10 @@ private:
    using FIRST_PARAMETER = typename FirstParameter<ARGS...>::type;
 
 public:
+   /** @brief Whether the first explicit coroutine parameter is a resolver or rejector. */
    static constexpr bool WITH_RESOLVER = IS_RESOLVER_CONTEXT<FIRST_PARAMETER>;
-   using promise_type                  = std::conditional_t<
+   /** @brief Coroutine promise type selected from the detected calling convention. */
+   using promise_type = std::conditional_t<
      WITH_RESOLVER,
      typename promise::Handle<T, true>::CoroutinePromiseType,
      typename promise::Handle<T, false>::CoroutinePromiseType>;

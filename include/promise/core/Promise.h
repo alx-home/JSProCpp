@@ -619,6 +619,219 @@ private:
        std::shared_ptr<promise::Reject>>,
      details::WPromise<T>> CreateImpl(FUN&& func, ARGS&&... args) noexcept(false);
 
+   /** @brief Invoke a Then continuation when the promise is already done. */
+   template <class FUN, class... ARGS>
+   constexpr ThenReturn<FUN>
+   ThenDone(FUN&& func, std::shared_lock<std::shared_mutex>& lock, ARGS&&... args) noexcept(false);
+
+   /** @brief Invoke a promise-returning Then continuation when the promise is already done. */
+   template <class FUN, class... ARGS>
+   constexpr ThenReturn<FUN> ThenDonePromise(
+     FUN&&                                func,
+     std::shared_lock<std::shared_mutex>& lock,
+     ARGS&&... args
+   ) noexcept(false);
+
+   /** @brief Invoke a value-returning Then continuation when the promise is already done. */
+   template <class FUN, class... ARGS>
+   constexpr ThenReturn<FUN> ThenDoneFunction(
+     FUN&&                                func,
+     std::shared_lock<std::shared_mutex>& lock,
+     ARGS&&... args
+   ) noexcept(false);
+
+   /** @brief Call a continuation and wrap its outcome into a resolved or rejected promise. */
+   template <class T2, class FUN, class... CALLARGS>
+   static constexpr details::WPromise<T2>
+   InvokeThenResolved(FUN& func, CALLARGS&&... callargs) noexcept(false);
+
+   /** @brief Register a promise-returning Then continuation on a pending promise. */
+   template <class FUN, class... ARGS>
+   constexpr ThenReturn<FUN>
+   ThenPendingPromise(FUN&& func, UniqueLock ulock, ARGS&&... args) noexcept(false);
+
+   /** @brief Invoke a promise-returning Then continuation under a fresh shared lock. */
+   template <class T2, class FUN, class... ARGS>
+   constexpr details::WPromise<T2> ResolveThenPromise(FUN& func, ARGS&&... args) noexcept(false);
+
+   /** @brief Forward the result of a promise-returning Then continuation to resolve/reject. */
+   template <class T2>
+   static constexpr void ChainThenPromise(
+     details::WPromise<T2>&&               promise,
+     std::shared_ptr<promise::Resolve<T2>> resolve,
+     std::shared_ptr<promise::Reject>      reject
+   ) noexcept(false);
+
+   /** @brief Register a value-returning Then continuation on a pending promise. */
+   template <class FUN, class... ARGS>
+   constexpr ThenReturn<FUN>
+   ThenPendingFunction(FUN&& func, UniqueLock ulock, ARGS&&... args) noexcept(false);
+
+   /** @brief Invoke a value-returning Then continuation while holding the read lock. */
+   template <class T2, class FUN, class... ARGS>
+   constexpr void ExecuteThenPending(
+     FUN&                                 func,
+     promise::Resolve<T2>&                resolve,
+     promise::Reject&                     reject,
+     std::shared_lock<std::shared_mutex>& lock,
+     ARGS&&... args
+   ) noexcept(false);
+
+   /** @brief Call a continuation and forward its outcome to the supplied resolve/reject handles. */
+   template <class T2, class FUN, class... CALLARGS>
+   static constexpr void InvokeThenContinuation(
+     FUN&                  func,
+     promise::Resolve<T2>& resolve,
+     CALLARGS&&... callargs
+   ) noexcept(false);
+
+   /** @brief Read a fulfilled promise's value or synthesize the Catch continuation result. */
+   template <class T2>
+   constexpr auto CatchApplyValue(std::shared_lock<std::shared_mutex>& lock) noexcept(false)
+     -> std::conditional_t<
+       std::is_void_v<T>,
+       std::conditional_t<std::is_void_v<T2>, void, std::optional<T2>>,
+       cref_or_void_t<T>>;
+
+   /** @brief Invoke a Catch continuation with the extracted exception argument. */
+   template <class T2, class FUN, class EX, class... ARGS>
+   static constexpr auto CatchInvoke(FUN& func, EX const& ex, ARGS&&... args) noexcept(false);
+
+   /** @brief Invoke a Catch continuation whose exception parameter is a typed reference. */
+   template <class T2, class EXCEPTION, class FUN, class... ARGS>
+   static constexpr auto
+   CatchApplyTypedException(FUN& func, EXCEPTION const& ex, ARGS&&... args) noexcept(false);
+
+   /** @brief Unwrap std::exception_ptr or match it against the continuation's parameter type. */
+   template <class T2, class EXCEPTION, class FUN, class... ARGS>
+   static constexpr auto CatchApplyException(
+     FUN&                      func,
+     std::exception_ptr const& exception,
+     ARGS&&... args
+   ) noexcept(false);
+
+   /** @brief Chain a promise-returning Catch continuation result to the outer resolver. */
+   template <class T2, class RESOLVE>
+   static constexpr auto
+   CatchResolveResult(details::WPromise<T2>&& promise, RESOLVE resolve) noexcept(false);
+
+   /** @brief Resolve the outer promise from a Catch continuation result. */
+   template <class T2, class EXCEPTION, class FUN, class... ARGS>
+   constexpr void CatchResolveException(
+     FUN&                                             func,
+     promise::Resolve<return_t<CatchReturn<T, FUN>>>& resolve,
+     std::exception_ptr const&                        exception,
+     ARGS&&... args
+   ) noexcept(false);
+
+   /** @brief Resolve the outer promise with the value of a fulfilled promise. */
+   template <class T2, class RESOLVE>
+   constexpr void
+   CatchResolveValue(std::shared_lock<std::shared_mutex>& lock, RESOLVE& resolve) noexcept(false);
+
+   /** @brief Handle a Catch continuation when the promise was rejected. */
+   template <class T2, class EXCEPTION, class FUN, class... ARGS>
+   constexpr void CatchHandleException(
+     FUN&                                                             func,
+     std::shared_ptr<promise::Resolve<return_t<CatchReturn<T, FUN>>>> resolve,
+     std::shared_ptr<promise::Reject> const&                          reject,
+     std::exception_ptr const&                                        exception,
+     ARGS&&... args
+   ) noexcept(false);
+
+   /** @brief Handle a Catch continuation when the promise was resolved. */
+   template <class T2, class RESOLVE>
+   constexpr void
+   CatchHandleValue(std::shared_lock<std::shared_mutex>& lock, RESOLVE& resolve) noexcept(false);
+
+   /** @brief Run a Catch continuation on a done promise, rejecting on unexpected exceptions. */
+   template <class T2, class EXCEPTION, class FUN, class... ARGS>
+   constexpr void CatchExecute(
+     FUN&                                                             func,
+     std::shared_ptr<promise::Resolve<return_t<CatchReturn<T, FUN>>>> resolve,
+     std::shared_ptr<promise::Reject> const&                          reject,
+     std::shared_lock<std::shared_mutex>&                             lock,
+     ARGS&&... args
+   ) noexcept(false);
+
+   /** @brief Apply a Finally continuation to the resolved value. */
+   template <class FUN, class... VALUE>
+   static constexpr void FinallyApplyValue(
+     FUN&&                                func,
+     std::shared_ptr<promise::Resolve<T>> resolve,
+     std::shared_ptr<promise::Reject>     reject,
+     VALUE&&... value
+   ) noexcept(false);
+
+   /** @brief Chain a promise-returning Finally continuation to the outer resolver. */
+   template <class FUN, class... VALUE>
+   static constexpr void FinallyChainPromise(
+     FUN&&                                   func,
+     std::shared_ptr<promise::Resolve<T>>    resolve,
+     std::shared_ptr<promise::Reject> const& reject,
+     VALUE&&... value
+   ) noexcept(false);
+
+   /** @brief Invoke a value-returning Finally continuation and forward its outcome. */
+   template <class FUN, class... VALUE>
+   static constexpr void FinallyInvokeFunction(
+     FUN&                 func,
+     promise::Resolve<T>& resolve,
+     promise::Reject&     reject,
+     VALUE&&... value
+   ) noexcept(false);
+
+   /** @brief Apply a Finally continuation to a rejection. */
+   template <class FUN>
+   static constexpr void FinallyApplyException(
+     FUN&&                                   func,
+     std::shared_ptr<promise::Reject> const& reject,
+     std::exception_ptr                      exception
+   ) noexcept(false);
+
+   /** @brief Register a Finally continuation on a pending promise. */
+   template <class FUN>
+   constexpr void FinallyPending(
+     FUN&&                                func,
+     std::shared_ptr<promise::Resolve<T>> resolve,
+     std::shared_ptr<promise::Reject>     reject,
+     UniqueLock                           ulock
+   ) noexcept(false);
+
+   /** @brief Execute a registered Finally continuation. */
+   template <class FUN>
+   constexpr void FinallyExecute(
+     FUN&&                                func,
+     std::shared_ptr<promise::Resolve<T>> resolve,
+     std::shared_ptr<promise::Reject>     reject
+   ) noexcept(false);
+
+   /** @brief Invoke a callable with the resolver/rejector arguments its signature expects. */
+   template <class FUN, class... ARGS>
+   static constexpr auto InvokeWithResolvers(
+     FUN&                 func,
+     promise::Resolve<T>& resolve,
+     promise::Reject&     reject,
+     ARGS&&... args
+   ) noexcept(false);
+
+   /** @brief Calling convention expected by a callable: 0 = plain, 1 = resolver, 2 =
+    * resolver+rejector. */
+   template <class TUPLE>
+   static constexpr int InvocationMode() noexcept;
+
+   /** @brief Whether the coroutine returned by a wrapped callable needs a resolver attached. */
+   template <class DETAILS>
+   static constexpr bool NeedsStart(DETAILS const& details) noexcept;
+
+   /** @brief Attach a resolver and the callable owner to an unstarted coroutine and start it. */
+   template <class DETAILS>
+   static constexpr void AttachAndStartCoroutine(
+     DETAILS&                     details,
+     std::shared_ptr<Resolver<T>> resolver,
+     std::unique_ptr<Function>    function
+   ) noexcept(false);
+
    std::atomic<std::size_t> use_count_{0};
    struct AwaitFunction {
       mutable std::move_only_function<void()> func_;

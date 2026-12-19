@@ -147,13 +147,14 @@ jobs:
             --print-summary \
             --txt coverage/gcovr-summary.txt \
             --json coverage/coverage.json \
+            --lcov coverage/lcov.info \
             --sonarqube coverage/sonar-coverage.xml
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage/coverage.json
+          files: coverage/lcov.info
           fail_ci_if_error: false
 
       - name: Upload coverage artifact
@@ -354,7 +355,10 @@ jobs:
           -DCMAKE_SHARED_LINKER_FLAGS="${{ matrix.flags }}"
 
       - name: Build
-        run: cmake --build build-san --config Debug
+        # Sanitizer-instrumented Debug objects are large (gcc-14 peaks around 3-4 GB per
+        # translation unit for this test suite): four parallel jobs approach the 16 GB runner
+        # limit and the runner gets OOM-killed mid-build. Cap parallelism to stay well below it.
+        run: cmake --build build-san --config Debug --parallel 2
 
       - name: Run tests
         timeout-minutes: 10

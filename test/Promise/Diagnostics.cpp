@@ -31,9 +31,11 @@ TEST_CASE("Dropping an un-awaited promise reports an error diagnostic", "[Promis
 
       promise::Pool<1> pool{"diagnostic-dispatch"};
       {
-         auto dropped = pool.Dispatch([] {
-            return 0;
-         });
+         // The no-arg Dispatch overload keeps its worker waiting for the promise to be awaited or
+         // abandoned, so the handle is guaranteed to still be pending when it is dropped here.
+         // (Dispatching a callable would let the worker resolve the promise concurrently, making
+         // the abandonment diagnostic racy.)
+         auto dropped = pool.Dispatch();
          (void)dropped;
       }
 

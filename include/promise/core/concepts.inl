@@ -279,7 +279,7 @@ struct WithResolverSignature : std::false_type {};
  */
 template <class RETURN, class FIRST, class... REST>
 struct WithResolverSignature<RETURN(FIRST, REST...)>
-   : std::bool_constant<IS_RESOLVER<FIRST> || IS_REJECTOR<FIRST>> {};
+   : std::bool_constant<(IS_RESOLVER<FIRST> || IS_REJECTOR<FIRST>)> {};
 
 /**
  * @brief Helper template to detect resolver-style callables.
