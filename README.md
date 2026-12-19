@@ -269,7 +269,11 @@ main() {
 ## Basic usage
 
 Coroutine bodies are created through `Promise` (or `MakePromise`). Calling a coroutine *function*
-directly returns a suspended handle that nothing starts, so always wrap it.
+directly returns a `Promise<T>` handle: the coroutine starts lazily on first use (`co_await`,
+`Done`/`Resolved`/`Rejected`/`Value`/`Exception`/`WaitDone`/`Awaiters`/`UseCount`, `Then`/`Catch`/
+`Finally`/`Race`, `Watch`, `Cancel`, `Detach`, `ToPointer`, or destruction of the last handle).
+Wrapping the call in `MakePromise` remains the recommended way to make coroutine creation
+explicit, but direct calls behave like normal handles.
 
 ```cpp
 #include <promise/promise.h>
@@ -1260,10 +1264,16 @@ Warnings:
 - Once detached, you cannot `co_await`, `Then`, or inspect the promise state anymore.
 - Use `Detach()` only when you are sure errors can be ignored or handled internally.
 - `Detach()` relinquishes the detached handle: it stops counting as an owning handle. A pending
-  detached promise keeps itself alive until completion and is exempt from abandonment, so
-  dropping any remaining copies of the handle afterwards neither cancels nor reports it. This
-  also applies to the source handle consumed by an rvalue chain (`std::move(p).Then(...)`,
-  `Catch`, `Finally`, `Race`).
+  detached promise without an `OnAbandon` handler keeps itself alive until completion and is
+  exempt from abandonment, so dropping any remaining copies of the handle afterwards neither
+  cancels nor reports it. This also applies to the source handle consumed by an rvalue chain
+  (`std::move(p).Then(...)`, `Catch`, `Finally`, `Race`).
+- A cancellation-aware promise (one with an `OnAbandon` handler, for example `Mutex::Lock()` or
+  `LockGuard::Lock()`) is **not** detached fire-and-forget: `Detach()` cancels it explicitly
+  (handler invoked with `abandoned == false`) so it cannot acquire a lock or other resource that
+  nobody will release, and waits for its completion. For `CVPromise::Wait(lock)` the cancel only
+  reaches the queued reacquisition: detaching while still waiting for `Notify()` blocks until the
+  `CVPromise` completes, like dropping its last handle.
 
 ## Diagnostics
 

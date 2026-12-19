@@ -101,6 +101,57 @@ TEST_CASE(
 }
 
 TEST_CASE(
+  "Directly called coroutine starts lazily on state queries and chaining",
+  "[Promise][Generic]"
+) {
+   RunWithTimeout(5s, [] {
+      auto queried = GenericCoroutine();
+      REQUIRE(queried.Resolved());
+      REQUIRE(queried.Done());
+      REQUIRE_FALSE(queried.Rejected());
+      REQUIRE(queried.Value() == 42);
+      REQUIRE(queried.Exception() == nullptr);
+      REQUIRE(queried.Awaiters() == 0);
+      REQUIRE(queried.UseCount() == 0);
+      queried.WaitDone();
+
+      auto source  = GenericCoroutine();
+      auto chained = source.Then([](int value) {
+         return value + 1;
+      });
+      chained.WaitDone();
+      REQUIRE(chained.Resolved());
+      REQUIRE(chained.Value() == 43);
+
+      auto watched = GenericCoroutine();
+      auto watcher = watched.Watch();
+      REQUIRE(watcher.Valid());
+      REQUIRE(watcher.Done());
+      watched.WaitDone();
+      REQUIRE(watched.Resolved());
+
+      // Dropping an unstarted direct coroutine starts it through the destructor path.
+      {
+         auto dropped = GenericCoroutine();
+      }
+
+      // A plain wrapper function returning a direct coroutine call behaves like a normal handle.
+      auto wrapped = GenericWrapper();
+      REQUIRE(wrapped.Resolved());
+      REQUIRE(wrapped.Done());
+      REQUIRE(wrapped.Value() == 42);
+
+      auto outer = Promise<int>{[]() -> Promise<int> {
+         auto inner = GenericCoroutine();
+         co_return co_await inner + 1;
+      }};
+      outer.WaitDone();
+      REQUIRE(outer.Resolved());
+      REQUIRE(outer.Value() == 43);
+   });
+}
+
+TEST_CASE(
   "Generic Promise deduces resolver mode for member coroutine functions",
   "[Promise][Generic]"
 ) {

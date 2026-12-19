@@ -352,9 +352,13 @@ Handle<T, WITH_RESOLVER>::OnResolved(this SELF&& self, std::unique_lock<std::sha
  * @brief Detach the promise details from this handle.
  *
  * The detached handle is relinquished: it is removed from the owning handle count. A pending
- * promise is marked detached under the same lock and keeps itself alive through self_owned_
- * until it completes. A detached promise is never abandoned: dropping the remaining real handles
- * sees `detached_` and returns without cancelling or reporting.
+ * promise without an abandon handler is marked detached under the same lock and keeps itself
+ * alive through self_owned_ until it completes: it is never abandoned afterwards.
+ *
+ * A cancellation-aware pending promise (one that registered an OnAbandon handler, such as
+ * Mutex::Lock() / LockGuard::Lock()) cannot simply be exempted from abandonment: no consumer
+ * remains to release the acquired resource. It is cancelled explicitly (handler invoked with
+ * `abandoned == false`) and Detach() waits for its completion, like dropping the last handle.
  *
  * @param self Shared ownership of the promise details.
  *
@@ -364,21 +368,41 @@ template <class T, bool WITH_RESOLVER>
 details::Promise<T, WITH_RESOLVER>&
 Handle<T, WITH_RESOLVER>::Detach(std::shared_ptr<details::Promise<T, WITH_RESOLVER>>&& self) && {
    assert(self);
-   std::unique_lock lock{self->mutex_};
 
-   auto& result = *self;
-   // This handle stops being an owning handle. The lock is held across the decrement and the
-   // detached_ flag update so a concurrent last-handle drop that observes a zero count in
-   // ReleaseDetails either sees detached_ == true or is ordered after this handle's decrement.
-   (void)result.RemoveHandle();
+   bool cancel_aware = false;
+   {
+      std::unique_lock lock{self->mutex_};
 
-   if (!IsDone(lock)) {
-      result.self_owned_ = std::move(self);
-      result.detached_   = true;
-      result.cv_.notify_all();
+      auto& result = *self;
+      // This handle stops being an owning handle. The lock is held across the decrement and the
+      // detached_ flag update so a concurrent last-handle drop that observes a zero count in
+      // ReleaseDetails either sees detached_ == true or is ordered after this handle's decrement.
+      (void)result.RemoveHandle();
+
+      if (!IsDone(lock)) {
+         if (result.abandon_handler_) {
+            cancel_aware = true;
+         } else {
+            result.self_owned_ = std::move(self);
+            result.detached_   = true;
+            result.cv_.notify_all();
+         }
+      }
+
+      if (!cancel_aware) {
+         return result;
+      }
    }
 
-   return result;
+   // Cancellation-aware promise: no consumer remains to release what the operation will acquire,
+   // so cancel it explicitly instead of detaching fire-and-forget.
+   self->RequestCancel();
+   try {
+      self->WaitDone();
+   } catch (...) {
+   }
+
+   return *self;
 }
 
 /**

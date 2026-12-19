@@ -46,6 +46,19 @@ namespace promise::details {
  */
 template <class T>
 void
+WPromise<T>::EnsureStarted() const noexcept {
+   std::visit(
+     [](auto const& state) constexpr {
+        if (state) {
+           state->EnsureStarted();
+        }
+     },
+     details_
+   );
+}
+
+template <class T>
+void
 WPromise<T>::AddHandles(Details const& details) noexcept {
    std::visit(
      [](auto const& state) constexpr {
@@ -72,6 +85,12 @@ WPromise<T>::ReleaseDetails(Details& details) noexcept {
         auto const remaining = core->RemoveHandle();
         if (remaining != 0) {
            return;  // Other handles still own this promise: not an abandonment.
+        }
+
+        // A directly called coroutine starts lazily on first use; dropping its handle is a use.
+        try {
+           core->EnsureStarted();
+        } catch (...) {
         }
 
         if (core->IsDetached()) {
@@ -381,6 +400,8 @@ WPromise<T>::Watcher::Valid() const noexcept {
 template <class T>
 typename WPromise<T>::Watcher
 WPromise<T>::Watch() const noexcept {
+   EnsureStarted();
+
    return Watcher{details_};
 }
 
@@ -392,6 +413,8 @@ WPromise<T>::Watch() const noexcept {
 template <class T>
 [[nodiscard]] bool
 WPromise<T>::Done() const noexcept {
+   EnsureStarted();
+
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -410,6 +433,8 @@ WPromise<T>::Done() const noexcept {
 template <class T>
 [[nodiscard]] bool
 WPromise<T>::Rejected() const noexcept {
+   EnsureStarted();
+
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -428,6 +453,8 @@ WPromise<T>::Rejected() const noexcept {
 template <class T>
 [[nodiscard]] bool
 WPromise<T>::Resolved() const noexcept {
+   EnsureStarted();
+
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -450,6 +477,8 @@ template <class...>
    requires(!std::is_void_v<T>)
 [[nodiscard]] cref_or_void_t<T>
 WPromise<T>::Value() const noexcept {
+   EnsureStarted();
+
    return std::visit(
      [](auto const& details) constexpr -> cref_or_void_t<T> {
         assert(details);
@@ -474,6 +503,8 @@ template <class...>
    requires(!std::is_void_v<T>)
 [[nodiscard]] ref_or_void_t<T>
 WPromise<T>::Value() noexcept {
+   EnsureStarted();
+
    return std::visit(
      [](auto const& details) constexpr -> ref_or_void_t<T> {
         assert(details);
@@ -494,6 +525,8 @@ WPromise<T>::Value() noexcept {
 template <class T>
 [[nodiscard]] std::exception_ptr
 WPromise<T>::Exception() const noexcept {
+   EnsureStarted();
+
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -514,6 +547,8 @@ WPromise<T>::Exception() const noexcept {
 template <class T>
 [[nodiscard]] std::size_t
 WPromise<T>::Awaiters() const noexcept {
+   EnsureStarted();
+
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -532,6 +567,8 @@ WPromise<T>::Awaiters() const noexcept {
 template <class T>
 [[nodiscard]] std::size_t
 WPromise<T>::UseCount() const noexcept {
+   EnsureStarted();
+
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -550,6 +587,8 @@ WPromise<T>::UseCount() const noexcept {
 template <class T>
 void
 WPromise<T>::WaitAwaited(std::optional<std::size_t> current_count) const {
+   EnsureStarted();
+
    std::visit(
      [current_count](auto const& details) constexpr {
         assert(details);
@@ -565,6 +604,8 @@ WPromise<T>::WaitAwaited(std::optional<std::size_t> current_count) const {
 template <class T>
 void
 WPromise<T>::WaitDone() const {
+   EnsureStarted();
+
    std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -582,6 +623,8 @@ WPromise<T>::WaitDone() const {
 template <class T>
 void
 WPromise<T>::OnAbandon(std::move_only_function<void(bool abandoned)> handler) {
+   EnsureStarted();
+
    std::visit(
      [&](auto& details) constexpr {
         assert(details);
@@ -597,6 +640,8 @@ WPromise<T>::OnAbandon(std::move_only_function<void(bool abandoned)> handler) {
 template <class T>
 void
 WPromise<T>::Cancel() const noexcept {
+   EnsureStarted();
+
    std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -656,6 +701,8 @@ WPromise<T>::ThenImpl(this SELF&& self, FUN&& func, ARGS&&... args) {
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Then std::move_only_function shall have been explicitly specified."
    );
+   self.EnsureStarted();
+
    return std::visit(
      [&](auto&& details) constexpr {
         assert(details);
@@ -723,6 +770,8 @@ WPromise<T>::CatchImpl(this SELF&& self, FUN&& func, ARGS&&... args) {
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Catch std::move_only_function shall have been explicitly specified."
    );
+   self.EnsureStarted();
+
    return std::visit(
      [&](auto&& details) constexpr {
         assert(details);
@@ -783,6 +832,8 @@ WPromise<T>::FinallyImpl(this SELF&& self, FUN&& func) {
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Finally std::move_only_function shall have been explicitly specified."
    );
+   self.EnsureStarted();
+
    return std::visit(
      [&](auto&& details) constexpr {
         assert(details);
@@ -818,6 +869,8 @@ WPromise<T>::Race(
   std::shared_ptr<promise::Resolve<T2>> const& resolve,
   std::shared_ptr<promise::Reject> const&      reject
 ) {
+   self.EnsureStarted();
+
    return std::visit(
      [&](auto&& details) constexpr {
         assert(details);
@@ -902,6 +955,8 @@ constexpr std::
 template <class T>
 void
 WPromise<T>::Detach() && {
+   this->EnsureStarted();
+
    return std::visit(
      [&](auto&& details) constexpr {
         assert(details);
@@ -932,6 +987,8 @@ template <class T>
 template <class TYPE>
 [[nodiscard]] std::shared_ptr<TYPE>
 WPromise<T>::ToPointer() && {
+   this->EnsureStarted();
+
    return std::shared_ptr<TYPE>(static_cast<TYPE*>(new WPromise{std::move(details_)}));
 }
 
@@ -987,6 +1044,8 @@ IPromise<T, WITH_RESOLVER>::Detach() && {
 
    assert(details_ptr);
    auto& details = *details_ptr;
+   details.EnsureStarted();
+
    return std::move(details).Detach(std::move(details_ptr));
 }
 

@@ -9,7 +9,7 @@ main() {
    bool cleaned = false;
 
    // Coroutine bodies are created through Promise (or MakePromise); calling a coroutine function
-   // directly returns a suspended handle that is never started.
+   // directly returns a Promise handle that starts lazily on first use (here, through Catch).
    auto failing = Promise{[]() -> Promise<int> {
       throw std::runtime_error{"boom"};
       co_return 0;

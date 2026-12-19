@@ -63,12 +63,21 @@ Promise<T, WITH_RESOLVER>::NeedsStart() const noexcept {
 template <class T, bool WITH_RESOLVER>
 void
 Promise<T, WITH_RESOLVER>::EnsureStarted() {
-   if (!NeedsStart()) {
-      return;
+   {
+      std::unique_lock lock{this->mutex_};
+      if (this->resolver_) {
+         return;
+      }
+
+      // Attach the resolver while holding the lock so concurrent callers observe a started
+      // coroutine instead of attaching a second resolver. The coroutine itself is resumed after
+      // the lock is released: its final_suspend takes the same lock.
+      auto resolver      = std::get<0>(Resolver<T>::Create());
+      resolver->promise_ = this->shared_from_this();
+      this->resolver_    = std::move(resolver);
    }
 
-   auto resolver = std::get<0>(Resolver<T>::Create());
-   AttachAndStart(std::move(resolver), nullptr);
+   this->handle_();
 }
 
 template <class T, bool WITH_RESOLVER>
