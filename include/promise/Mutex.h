@@ -26,15 +26,19 @@ SOFTWARE.
 
 #include "core.h"
 
-#include <atomic>
-#include <deque>
 #include <functional>
 #include <memory>
-#include <mutex>
 
 class CVPromise;
 
 namespace promise {
+
+namespace detail {
+/** @brief Shared mutex/waiter queue state; defined in Mutex.cpp. */
+struct MutexState;
+/** @brief Shared LockGuard ownership state; defined in Mutex.cpp. */
+struct LockGuardState;
+}  // namespace detail
 
 /**
  * @brief Coroutine-friendly mutual exclusion primitive for async synchronization.
@@ -47,13 +51,16 @@ namespace promise {
  *   - co_await Lock() or co_await *mutex to await the lock.
  *   - UnLock() to release the mutex.
  *   - OwnsLock() to check if the mutex is currently owned.
+ *
+ * Lifetime: the lock state is reference-counted internally and shared with queued waiters and with
+ * LockGuard ownership states, so destroying the Mutex while waiters are queued rejects them
+ * instead of leaving them pending. A LockGuard may outlive its Mutex when no custom unlock callback
+ * is used; custom callbacks receive a `Mutex&` and therefore require the Mutex to outlive them.
  */
 class Mutex {
 public:
-   /**
-    * @brief Constructs a new Mutex with a fresh lock state.
-    */
-   Mutex() = default;
+   /** @brief Constructs a new Mutex with a fresh lock state. */
+   Mutex();
 
    Mutex(Mutex const&)                = delete;
    Mutex(Mutex&&) noexcept            = delete;
@@ -61,9 +68,12 @@ public:
    Mutex& operator=(Mutex&&) noexcept = delete;
 
    /**
-    * @brief Destroys the mutex.
+    * @brief Destroys the mutex and rejects every acquisition still queued behind it.
+    *
+    * Waiters that were already granted ownership keep the shared lock state alive so their owner
+    * can still release it through a LockGuard.
     */
-   virtual ~Mutex() = default;
+   virtual ~Mutex();
 
    /**
     * @brief Gets the underlying WPromise<void> for direct inspection or co_await.
@@ -72,6 +82,11 @@ public:
 
    /**
     * @brief Acquires the mutex for the current coroutine.
+    *
+    * The returned promise can be cancelled by dropping its last handle while it is still queued
+    * (it is then rejected with `promise::Exception`); once ownership has been granted the
+    * acquisition is complete and cancelling it turns the caller into the owner like any other
+    * resolved acquisition.
     */
    [[nodiscard]] WPromise<void> Lock();
 
@@ -86,47 +101,10 @@ public:
    bool OwnsLock() const;
 
 private:
-   /** @brief Lifecycle of one queued acquisition request. */
-   struct Waiter {
-      enum class State {
-         WAITING,   /**< Queued and waiting for ownership. */
-         GRANTED,   /**< Ownership was handed over; the resolve handle was taken. */
-         CANCELLED, /**< Handle dropped while still queued. */
-         RELEASED,  /**< Handle dropped after ownership was handed over. */
-      };
+   friend struct detail::LockGuardState;
 
-      std::shared_ptr<Resolve<void>> resolve_{};
-      std::shared_ptr<Reject>        reject_{};
-      State                          state_{State::WAITING};
-   };
-
-   /**
-    * @brief Hand ownership to the next live waiter, if any.
-    *
-    * @param next Receives the resolve handle of the waiter that was granted ownership.
-    *
-    * @return True when a waiter was granted ownership; false when the mutex became free.
-    *
-    * @note Must be called with `mutex_` held; the caller invokes @p next after unlocking.
-    */
-   [[nodiscard]] bool HandOffLocked(std::shared_ptr<Resolve<void>>& next) noexcept;
-
-   /**
-    * @brief Cancel a queued acquisition whose returned handle was dropped.
-    *
-    * @param waiter Waiter whose promise handle was abandoned.
-    *
-    * @note If ownership was already handed over, it is released again and passed to the next
-    *       waiter: nobody is left to call UnLock().
-    */
-   void CancelWaiter(std::shared_ptr<Waiter> const& waiter) noexcept;
-
-   /** @brief Mutex for synchronizing access to the lock state. */
-   mutable std::mutex mutex_;
-   /** @brief Whether the mutex is currently owned. */
-   bool owned_{false};
-   /** @brief FIFO queue of acquisition requests waiting for ownership. */
-   std::deque<std::shared_ptr<Waiter>> waiters_{};
+   /** @brief Shared lock state, also kept alive by waiters and guard states. */
+   std::shared_ptr<detail::MutexState> state_{};
 };
 
 /**
@@ -152,7 +130,8 @@ public:
     * unlock operation to another thread.
     *
     * @note This callback must not throw. The non-throwing requirement is encoded by the callback
-    * type.
+    * type. A custom callback receives a `Mutex&`, so the Mutex must outlive the guard state that
+    * may invoke it.
     */
    LockGuard(Mutex& mutex, UnlockCallback unlock = {});
 
@@ -164,6 +143,7 @@ public:
     *                   - If false (default), the LockGuard will acquire the lock upon creation.
     * @param unlock Non-throwing callback used to release the mutex.
     * @return A promise that resolves to the created LockGuard once the mutex is acquired.
+    *         Dropping the returned promise before it completes cancels the pending acquisition.
     */
    static WPromise<LockGuard>
    Create(Mutex& mutex, bool defer_lock = false, UnlockCallback unlock = {});
@@ -171,20 +151,20 @@ public:
    LockGuard(LockGuard const&)            = delete;
    LockGuard& operator=(LockGuard const&) = delete;
 
-   /** @brief Move constructor for LockGuard.
+   /** @brief Move constructor.
     * @param right The LockGuard to move from.
     *
-    * @note If this LockGuard currently owns the lock, it will be released before acquiring the new
-    * lock. After the move, the source LockGuard will no longer own any lock.
+    * @note Ownership and any pending acquisition are transferred; after the move, the source
+    * LockGuard no longer owns or references any lock.
     */
    LockGuard(LockGuard&&) noexcept;
-   /** @brief Move assignment operator for LockGuard.
+   /** @brief Move assignment operator.
     * @param right The LockGuard to move from.
     *
     * @return A reference to this LockGuard after the move.
     *
-    * @note If this LockGuard currently owns the lock, it will be released before acquiring the new
-    * lock. After the move, the source LockGuard will no longer own any lock.
+    * @note If this LockGuard currently owns the lock, it is released first. After the move, the
+    * source LockGuard no longer owns or references any lock.
     */
    LockGuard& operator=(LockGuard&&) noexcept;
 
@@ -193,7 +173,9 @@ public:
 
    /** @brief Acquires the mutex for the current coroutine.
     *
-    * @return A promise that resolves once the mutex is acquired.
+    * @return A promise that resolves once the mutex is acquired. Dropping the last handle of this
+    *         promise while the acquisition is still queued cancels the request and rejects the
+    *         promise with `promise::Exception`.
     */
    [[nodiscard]] WPromise<void> Lock();
 
@@ -211,37 +193,17 @@ public:
    bool OwnsLock() const;
 
 private:
-   /**
-    * @brief Shared ownership state.
-    *
-    * Coroutines started by `Lock()` (and by `CVPromise::Wait(LockGuard&)`) keep this state alive
-    * through a `shared_ptr`, so they never dereference a destroyed `LockGuard`. If the guard is
-    * gone by the time ownership is acquired, the last reference releases the lock again.
-    */
-   struct State : std::enable_shared_from_this<State> {
-      Mutex*            mutex_{nullptr};
-      UnlockCallback    unlock_{};
-      std::atomic<bool> owned_{false};
-
-      State(Mutex& mutex, UnlockCallback unlock);
-      ~State();
-
-      State(State const&)            = delete;
-      State& operator=(State const&) = delete;
-
-      /** @brief Acquires the mutex and marks this state as its owner. */
-      [[nodiscard]] WPromise<void> Lock();
-
-      /** @brief Releases the mutex if this state currently owns it. */
-      void Unlock() noexcept;
-
-      /** @brief Whether this state currently owns the mutex. */
-      [[nodiscard]] bool OwnsLock() const noexcept;
-   };
-
-   /** @brief Guard state, null only for a moved-from guard. */
-   std::shared_ptr<State> state_{};
-
    friend class ::CVPromise;
+
+   /**
+    * @brief Releases ownership (if held) and reacquires it once @p wait completes.
+    *
+    * Used by CVPromise::Wait(LockGuard&). The returned promise supports cancellation of the
+    * pending reacquisition.
+    */
+   [[nodiscard]] WPromise<void> ReacquireAfter(WPromise<void> wait);
+
+   /** @brief Shared guard state, null only for a moved-from guard. */
+   std::shared_ptr<detail::LockGuardState> state_{};
 };
 }  // namespace promise

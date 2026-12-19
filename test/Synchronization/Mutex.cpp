@@ -893,9 +893,10 @@ TEST_CASE(
 
       wait_with_lock.WaitDone();
       REQUIRE(wait_with_lock.Done());
-      REQUIRE(wait_with_lock.Resolved());
-
-      // The guard is gone, so the reacquired lock must be released again.
+      // The guard is gone before the reacquisition could start, so the wait is rejected instead
+      // of silently resolving without a lock owner.
+      REQUIRE(wait_with_lock.Rejected());
+      RequireException<promise::Exception>(wait_with_lock.Exception());
       REQUIRE_FALSE(mutex.OwnsLock());
    });
 }
@@ -927,5 +928,258 @@ TEST_CASE(
       REQUIRE(wait_with_lock.Done());
       REQUIRE(wait_with_lock.Resolved());
       REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Dropping a copy of a pending Mutex::Lock does not cancel it",
+  "[Synchronization][Mutex]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+      auto           owner = mutex.Lock();
+      REQUIRE(owner.Done());
+
+      auto pending = mutex.Lock();
+      REQUIRE_FALSE(pending.Done());
+
+      {
+         auto copy = pending;
+         REQUIRE_FALSE(copy.Done());
+      }
+
+      // Only a copy was dropped: the acquisition is still queued and must complete normally.
+      REQUIRE_FALSE(pending.Done());
+      REQUIRE(mutex.OwnsLock());
+
+      mutex.UnLock();
+
+      pending.WaitDone();
+      REQUIRE(pending.Done());
+      REQUIRE(pending.Resolved());
+      REQUIRE(mutex.OwnsLock());
+
+      mutex.UnLock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Dropping the source handle of an lvalue continuation does not cancel it",
+  "[Synchronization][Mutex]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+      auto           owner = mutex.Lock();
+      REQUIRE(owner.Done());
+
+      bool                          chain_ran = false;
+      std::optional<WPromise<void>> chained{};
+      {
+         auto pending = mutex.Lock();
+         REQUIRE_FALSE(pending.Done());
+         chained.emplace(pending.Then([&chain_ran] {
+            chain_ran = true;
+         }));
+         REQUIRE_FALSE(chained->Done());
+      }
+
+      // The source handle is gone, but the chained continuation is a consumer registered on the
+      // pending lock promise, so the queued acquisition must not be cancelled.
+      REQUIRE_FALSE(chained->Done());
+
+      mutex.UnLock();
+
+      chained->WaitDone();
+      REQUIRE(chained->Done());
+      REQUIRE(chained->Resolved());
+      REQUIRE(chain_ran);
+      REQUIRE(mutex.OwnsLock());
+
+      mutex.UnLock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE("Assigning over a pending Mutex::Lock handle cancels it", "[Synchronization][Mutex]") {
+   RunWithTimeout(2s, [] {
+      promise::Mutex mutex;
+      auto           owner = mutex.Lock();
+      REQUIRE(owner.Done());
+
+      auto pending = mutex.Lock();
+      REQUIRE_FALSE(pending.Done());
+
+      pending = WPromise<void>::Resolve();
+      REQUIRE(pending.Resolved());
+      REQUIRE(mutex.OwnsLock());
+
+      // The cancelled waiter released its place in the queue.
+      mutex.UnLock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Dropping a pending LockGuard::Lock cancels the acquisition",
+  "[Synchronization][Mutex][LockGuard]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      promise::LockGuard waiter{mutex};
+      {
+         auto pending = waiter.Lock();
+         REQUIRE_FALSE(pending.Done());
+      }
+
+      // Dropping the last handle returned without blocking and did not acquire the lock.
+      REQUIRE_FALSE(waiter.OwnsLock());
+      REQUIRE(mutex.OwnsLock());
+
+      owner.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+      REQUIRE_FALSE(waiter.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Dropping a pending LockGuard::Create cancels the acquisition",
+  "[Synchronization][Mutex][LockGuard][Create]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard owner{mutex};
+      auto               owner_lock = owner.Lock();
+      REQUIRE(owner_lock.Done());
+
+      {
+         auto created = promise::LockGuard::Create(mutex);
+         REQUIRE_FALSE(created.Done());
+      }
+
+      REQUIRE(mutex.OwnsLock());
+
+      owner.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Dropping a pending CVPromise reacquire cancels the acquisition",
+  "[Synchronization][Mutex][CVPromise]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard guard{mutex};
+      promise::LockGuard blocker{mutex};
+      auto               blocker_lock = blocker.Lock();
+      REQUIRE(blocker_lock.Done());
+
+      CVPromise cv;
+      {
+         auto wait = cv.Wait(guard);
+         REQUIRE_FALSE(wait.Done());
+
+         cv.Notify();
+         // The reacquisition is queued behind `blocker`.
+         REQUIRE_FALSE(wait.Done());
+      }
+
+      blocker.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+      REQUIRE_FALSE(guard.OwnsLock());
+   });
+}
+
+TEST_CASE(
+  "Moved-from LockGuard rejects Lock and Wait(lock)",
+  "[Synchronization][Mutex][LockGuard][CVPromise]"
+) {
+   RunWithTimeout(2s, [] {
+      promise::Mutex     mutex;
+      promise::LockGuard source{mutex};
+      auto               source_lock = source.Lock();
+      REQUIRE(source_lock.Done());
+      REQUIRE(source.OwnsLock());
+
+      promise::LockGuard moved_from{std::move(source)};
+      REQUIRE(moved_from.OwnsLock());
+      REQUIRE_FALSE(source.OwnsLock());
+
+      auto lock_on_moved = source.Lock();
+      lock_on_moved.WaitDone();
+      REQUIRE(lock_on_moved.Done());
+      REQUIRE(lock_on_moved.Rejected());
+      RequireException<promise::Exception>(lock_on_moved.Exception());
+
+      CVPromise cv;
+      auto      wait_on_moved = cv.Wait(source);
+      wait_on_moved.WaitDone();
+      REQUIRE(wait_on_moved.Done());
+      REQUIRE(wait_on_moved.Rejected());
+      RequireException<promise::Exception>(wait_on_moved.Exception());
+
+      moved_from.Unlock();
+      REQUIRE_FALSE(mutex.OwnsLock());
+   });
+}
+
+TEST_CASE("Destroying a Mutex rejects queued waiters", "[Synchronization][Mutex]") {
+   RunWithTimeout(2s, [] {
+      auto mutex = std::make_unique<promise::Mutex>();
+
+      auto owner = mutex->Lock();
+      REQUIRE(owner.Done());
+
+      auto queued = mutex->Lock();
+      REQUIRE_FALSE(queued.Done());
+
+      mutex.reset();
+
+      queued.WaitDone();
+      REQUIRE(queued.Done());
+      REQUIRE(queued.Rejected());
+      RequireException<promise::Exception>(queued.Exception());
+   });
+}
+
+TEST_CASE(
+  "Dropping a queued Guard Lock while unlocking never leaks the mutex",
+  "[Synchronization][Mutex][LockGuard][Concurrent]"
+) {
+   RunWithTimeout(10s, [] {
+      for (int i = 0; i < 300; ++i) {
+         promise::Mutex     mutex;
+         promise::LockGuard owner{mutex};
+         auto               owner_lock = owner.Lock();
+         REQUIRE(owner_lock.Done());
+
+         promise::LockGuard waiter{mutex};
+         auto               pending = std::make_shared<WPromise<void>>(waiter.Lock());
+         REQUIRE_FALSE(pending->Done());
+
+         std::atomic<bool> go{false};
+         std::thread       dropper([&] {
+            while (!go.load(std::memory_order_acquire)) {
+            }
+            pending.reset();
+         });
+
+         go.store(true, std::memory_order_release);
+         owner.Unlock();
+         dropper.join();
+
+         // If ownership was already granted the guard kept it; otherwise the cancelled waiter must
+         // have passed ownership on or freed the mutex. Either way the guard is consistent.
+         if (waiter.OwnsLock()) {
+            waiter.Unlock();
+         }
+
+         REQUIRE_FALSE(mutex.OwnsLock());
+      }
    });
 }

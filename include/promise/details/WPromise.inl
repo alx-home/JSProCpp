@@ -45,20 +45,96 @@ namespace promise::details {
  * started.
  */
 template <class T>
-
-WPromise<T>::~WPromise() {
+void
+WPromise<T>::AddHandles(Details const& details) noexcept {
    std::visit(
-     [](auto& details) constexpr {
-        if (details && !details->IsDone()) {
-           // This handle will never be awaited. Helpers that wait for an awaiter before resolving
-           // (Pool::Dispatch) must not be left parked forever, so unblock them; the promise itself
-           // still completes below.
-           details->Abandon();
-           details->WaitDone();
+     [](auto const& state) constexpr {
+        if (state) {
+           state->AddHandle();
         }
      },
-     details_
+     details
    );
+}
+
+template <class T>
+void
+WPromise<T>::ReleaseDetails(Details& details) noexcept {
+   std::visit(
+     [](auto& state) constexpr {
+        if (!state) {
+           return;
+        }
+
+        // Take ownership of the state locally so it stays alive while we inspect it, and clear the
+        // handle slot so repeated release (moved-from handles) is a no-op.
+        auto       core      = std::move(state);
+        auto const remaining = core->RemoveHandle();
+        if (remaining != 0) {
+           return;  // Other handles still own this promise: not an abandonment.
+        }
+
+        if (core->IsDone()) {
+           return;
+        }
+
+        if (core->RetainIfAwaited()) {
+           // Registered continuations / co_awaiters are consumers: keep the state alive and let
+           // them receive the eventual result instead of cancelling the operation.
+           return;
+        }
+
+        // Last handle gone and nobody to receive the result: unblock waiters, run the cancellation
+        // handler (if any), then wait for the promise to finish as RAII-owning handles always did.
+        core->Abandon();
+        try {
+           core->WaitDone();
+        } catch (...) {
+        }
+     },
+     details
+   );
+}
+
+template <class T>
+WPromise<T>::WPromise(WPromise const& other)
+   : details_(other.details_) {
+   AddHandles(details_);
+}
+
+template <class T>
+WPromise<T>&
+WPromise<T>::operator=(WPromise const& other) {
+   if (this != &other) {
+      // Add the new reference before releasing the old one: if both handles point at the same
+      // state (or another thread races us), the count must never hit zero prematurely.
+      Details copy = other.details_;
+      AddHandles(copy);
+      ReleaseDetails(details_);
+      details_ = std::move(copy);
+   }
+
+   return *this;
+}
+
+template <class T>
+WPromise<T>::WPromise(WPromise&& other) noexcept
+   : details_(std::move(other.details_)) {}
+
+template <class T>
+WPromise<T>&
+WPromise<T>::operator=(WPromise&& other) noexcept {
+   if (this != &other) {
+      ReleaseDetails(details_);
+      details_ = std::move(other.details_);
+   }
+
+   return *this;
+}
+
+template <class T>
+WPromise<T>::~WPromise() {
+   ReleaseDetails(details_);
 }
 
 template <class T>
@@ -211,6 +287,92 @@ template <class T>
 typename WPromise<T>::Awaitable
 WPromise<T>::operator co_await() {
    return Awaitable{details_};
+}
+
+template <class T>
+WPromise<T>::Watcher::Watcher(Details details) noexcept
+   : details_(std::move(details)) {}
+
+/**
+ * @brief Wait for the promise to be awaited.
+ *
+ * @param current_count Optional current use count to wait from a specific point.
+ */
+template <class T>
+void
+WPromise<T>::Watcher::WaitAwaited(std::optional<std::size_t> current_count) const {
+   std::visit(
+     [current_count](auto const& details) constexpr {
+        if (details) {
+           details->WaitAwaited(current_count);
+        }
+     },
+     details_
+   );
+}
+
+/**
+ * @brief Wait for the promise to be resolved or rejected.
+ */
+template <class T>
+void
+WPromise<T>::Watcher::WaitDone() const {
+   std::visit(
+     [](auto const& details) constexpr {
+        if (details) {
+           details->WaitDone();
+        }
+     },
+     details_
+   );
+}
+
+/**
+ * @brief Check if the promise is resolved or rejected.
+ *
+ * @return True if resolved or rejected.
+ */
+template <class T>
+[[nodiscard]] bool
+WPromise<T>::Watcher::Done() const noexcept {
+   return std::visit(
+     [](auto const& details) constexpr {
+        if (!details) {
+           return true;
+        }
+
+        std::shared_lock lock{details->mutex_};
+        return details->IsDone(lock);
+     },
+     details_
+   );
+}
+
+/**
+ * @brief Check if the watcher refers to a promise state.
+ *
+ * @return True when created from a `WPromise`.
+ */
+template <class T>
+[[nodiscard]] bool
+WPromise<T>::Watcher::Valid() const noexcept {
+   return std::visit(
+     [](auto const& details) constexpr {
+        return static_cast<bool>(details);
+     },
+     details_
+   );
+}
+
+/**
+ * @brief Obtain a non-owning observer of the promise state.
+ *
+ * @return Watcher observing this promise.
+ */
+template <class T>
+typename WPromise<T>::Watcher
+WPromise<T>::Watch() const noexcept {
+   return Watcher{details_};
 }
 
 /**
@@ -404,17 +566,32 @@ WPromise<T>::WaitDone() const {
 }
 
 /**
- * @brief Register a handler invoked if this handle is dropped while the promise is pending.
+ * @brief Register a handler invoked if the last handle is dropped or cancellation is requested.
  *
- * @param handler Callback to run on abandonment; may be empty to remove the handler.
+ * @param handler Callback to run on abandonment or cancellation; may be empty to remove it.
  */
 template <class T>
 void
-WPromise<T>::OnAbandon(std::move_only_function<void()> handler) {
+WPromise<T>::OnAbandon(std::move_only_function<void(bool abandoned)> handler) {
    std::visit(
      [&](auto& details) constexpr {
         assert(details);
         details->SetAbandonHandler(std::move(handler));
+     },
+     details_
+   );
+}
+
+/**
+ * @brief Explicitly request cancellation of a pending promise.
+ */
+template <class T>
+void
+WPromise<T>::Cancel() const noexcept {
+   std::visit(
+     [](auto const& details) constexpr {
+        assert(details);
+        details->RequestCancel();
      },
      details_
    );
@@ -770,10 +947,16 @@ WPromise<T>::VAwait() {
 template <class T>
 template <bool WITH_RESOLVER>
 WPromise<T>::WPromise(std::shared_ptr<promise::details::Promise<T, WITH_RESOLVER>> details)
-   : details_(std::move(details)) {}
+   : details_(std::move(details)) {
+   // Creating a handle around an existing state adds one owning reference.
+   AddHandles(details_);
+}
 
 /**
  * @brief Construct from shared promise details.
+ *
+ * This constructor adopts the reference already owned by the caller's moved-from handle (used by
+ * `ToPointer()`), so it deliberately does not increment the handle count.
  *
  * @param details Shared promise state.
  */
@@ -851,14 +1034,14 @@ IPromise<T, WITH_RESOLVER>::operator()(
  */
 template <class T, bool WITH_RESOLVER>
 IPromise<T, WITH_RESOLVER>::IPromise(Details::handle_type handle)
-   : WPromise<T>{[&handle]() constexpr {
+   : WPromise<T>{std::shared_ptr<Details>{[&handle]() constexpr {
       struct MakeSharedFriend : Details {
          MakeSharedFriend(Details::handle_type handle)
             : Details(std::move(handle)) {}
       };
 
       return std::make_shared<MakeSharedFriend>(std::move(handle));
-   }()} {}
+   }()}} {}
 
 /**
  * @brief Get a type-erased awaitable wrapper.

@@ -119,12 +119,15 @@ public:
      std::optional<typename Pool::time_point> until = std::nullopt
    ) const {
       auto [promise, resolve, reject] = Promise<void>::Create();
+      // Watch the state across the wait without owning a second promise handle: the returned
+      // handle is the only counted handle, so dropping it is what wakes the worker below.
+      auto watcher = promise.Watch();
       if (
         auto [dispatched, func] = ::Pool<false, SIZE>::Dispatch(
-          [resolve = std::move(resolve), promise]() mutable {
-             // Wait until the promise is actually awaited before resolving, to ensure the caller
-             // is called from within this thread.
-             promise.WaitAwaited(0);
+          [resolve = std::move(resolve), watcher = std::move(watcher)]() mutable {
+             // Wait until the promise is actually awaited (or its last handle dropped) before
+             // resolving, to ensure the caller is called from within this thread.
+             watcher.WaitAwaited(0);
              (*resolve)();
           },
           until

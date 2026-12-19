@@ -276,11 +276,11 @@ Promise<T, WITH_RESOLVER>::UnAwait(std::size_t id, UniqueLock lock) {
 }
 
 /**
- * @brief Record that no external handle is left to await this promise.
+ * @brief Record that the last external handle is gone while this promise is still pending.
  */
 template <class T, bool WITH_RESOLVER>
 void
-Promise<T, WITH_RESOLVER>::SetAbandonHandler(std::move_only_function<void()> handler) {
+Promise<T, WITH_RESOLVER>::SetAbandonHandler(std::move_only_function<void(bool)> handler) {
    std::unique_lock lock{this->mutex_};
    abandon_handler_ = std::move(handler);
 }
@@ -288,8 +288,8 @@ Promise<T, WITH_RESOLVER>::SetAbandonHandler(std::move_only_function<void()> han
 template <class T, bool WITH_RESOLVER>
 void
 Promise<T, WITH_RESOLVER>::Abandon() noexcept {
-   std::move_only_function<void()> handler{};
-   bool                            never_awaited = false;
+   std::move_only_function<void(bool)> handler{};
+   bool                                never_awaited = false;
 
    {
       std::scoped_lock lock{this->mutex_};
@@ -298,9 +298,10 @@ Promise<T, WITH_RESOLVER>::Abandon() noexcept {
 
       // A promise that was already awaited by somebody (use_count_ > 0) may legitimately have
       // other handles alive, so the diagnostic is only emitted when nobody ever awaited it. A
-      // promise with an abandon handler supports cancellation, so dropping its handle is a
-      // supported operation rather than a caller bug either.
-      never_awaited = (use_count_.load() == 0) && !handler;
+      // promise with an abandon handler supports cancellation, and a repeated abandonment of a
+      // cancellation-aware promise must not report again either.
+      never_awaited = (use_count_.load() == 0) && !handler && !this->cancel_requested_.load();
+      this->cancel_requested_.store(true);
    }
 
    this->cv_.notify_all();
@@ -315,10 +316,54 @@ Promise<T, WITH_RESOLVER>::Abandon() noexcept {
 
    if (handler) {
       try {
-         handler();
+         handler(true);
       } catch (...) {
       }
    }
+}
+
+template <class T, bool WITH_RESOLVER>
+void
+Promise<T, WITH_RESOLVER>::RequestCancel() noexcept {
+   std::move_only_function<void(bool)> handler{};
+   {
+      std::unique_lock<std::shared_mutex> lock{this->mutex_};
+      if (this->resolver_ && this->IsDone(lock)) {
+         return;
+      }
+
+      handler          = std::move(abandon_handler_);
+      this->abandoned_ = true;
+      this->cancel_requested_.store(true);
+   }
+
+   this->cv_.notify_all();
+
+   if (handler) {
+      try {
+         handler(false);
+      } catch (...) {
+      }
+   }
+}
+
+template <class T, bool WITH_RESOLVER>
+bool
+Promise<T, WITH_RESOLVER>::RetainIfAwaited() noexcept {
+   std::unique_lock lock{this->mutex_};
+   if (this->awaiters_.empty()) {
+      return false;
+   }
+
+   if (!this->self_owned_) {
+      try {
+         this->self_owned_ = this->shared_from_this();
+      } catch (...) {
+         return false;
+      }
+   }
+
+   return true;
 }
 
 /**

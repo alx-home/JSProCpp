@@ -26,7 +26,9 @@ SOFTWARE.
 
 #include "Promise.h"
 
+#include <cstddef>
 #include <memory>
+#include <optional>
 #include <variant>
 
 namespace promise::details {
@@ -57,19 +59,19 @@ public:
    /** @brief Promise resolved value type. */
    using return_type = T;
 
-   /** @brief Copy constructor. */
-   WPromise(WPromise const& other) = default;
+   /** @brief Copy constructor; the new handle shares ownership of the promise state. */
+   WPromise(WPromise const& other);
 
-   /** @brief Copy assignment. */
-   WPromise& operator=(WPromise const& other) = default;
+   /** @brief Copy assignment; releases the previously owned promise first. */
+   WPromise& operator=(WPromise const& other);
 
-   /** @brief Move constructor. */
-   WPromise(WPromise&& other) noexcept = default;
+   /** @brief Move constructor; transfers the handle without changing the ownership count. */
+   WPromise(WPromise&& other) noexcept;
 
-   /** @brief Move assignment. */
-   WPromise& operator=(WPromise&& other) noexcept = default;
+   /** @brief Move assignment; releases the previously owned promise first. */
+   WPromise& operator=(WPromise&& other) noexcept;
 
-   /** @brief Destroy this promise handle. */
+   /** @brief Destroy this promise handle; the last handle of a pending promise abandons it. */
    ~WPromise();
 
    /**
@@ -181,6 +183,62 @@ public:
    }
 
    /**
+    * @brief Non-owning observer of this promise's shared state.
+    *
+    * A watcher keeps the state alive so another context (a pool, queue or any user-written
+    * utility) can wait on the promise without being tied to its internals and without counting as
+    * an owning handle. Because it does not count as a handle, dropping the last `WPromise` still
+    * marks the promise abandoned and wakes anyone waiting for an awaiter.
+    */
+   class Watcher {
+   public:
+      Watcher() = default;
+
+      /**
+       * @brief Wait for the promise to be awaited.
+       *
+       * @param current_count Optional current use count to wait from a specific point.
+       */
+      void WaitAwaited(std::optional<std::size_t> current_count = std::nullopt) const;
+
+      /**
+       * @brief Wait for the promise to be resolved or rejected.
+       */
+      void WaitDone() const;
+
+      /**
+       * @brief Check if the promise is resolved or rejected.
+       *
+       * @return True if resolved or rejected.
+       */
+      [[nodiscard]] bool Done() const noexcept;
+
+      /**
+       * @brief Check if the watcher refers to a promise state.
+       *
+       * @return True when created from a `WPromise`.
+       */
+      [[nodiscard]] bool Valid() const noexcept;
+
+   private:
+      friend class WPromise;
+      explicit Watcher(Details details) noexcept;
+
+      Details details_{};
+   };
+
+   /**
+    * @brief Obtain a non-owning observer of the promise state.
+    *
+    * The watcher can be stored and used from another thread after this handle (or every handle)
+    * is gone, without preventing abandonment: dropping the last real handle still cancels or
+    * flags the promise and wakes waits in progress.
+    *
+    * @return Watcher observing this promise.
+    */
+   [[nodiscard]] Watcher Watch() const noexcept;
+
+   /**
     * @brief Check if the promise is resolved or rejected.
     *
     * @return True if resolved or rejected.
@@ -257,17 +315,30 @@ public:
    void WaitDone() const;
 
    /**
-    * @brief Register a handler invoked if this handle is dropped while the promise is pending.
+    * @brief Register a handler invoked if the last handle is dropped or cancellation is requested.
     *
     * WPromise's destructor normally blocks until a pending promise completes. The handler gives
     * the promise owner a chance to cancel the underlying operation and complete the promise
-    * (typically by rejecting it), so dropping the handle returns promptly. Dropping a handle
-    * that registered a handler is treated as a supported cancellation and does not emit the
-    * dropped-handle diagnostic.
+    * (typically by rejecting it), so dropping the last handle returns promptly. Abandonment only
+    * happens when the last owning handle is gone: dropping one copy out of several, or dropping a
+    * source that still has registered continuations, is not an abandonment.
     *
-    * @param handler Callback to run on abandonment; may be empty to remove the handler.
+    * The handler receives `true` when the last handle was dropped (no consumer remains) and
+    * `false` when `Cancel()` requested cancellation explicitly. It must not throw and must ensure
+    * the promise completes, because the dropping destructor waits for completion afterwards.
+    *
+    * @param handler Callback to run on abandonment or cancellation; may be empty to remove it.
     */
-   void OnAbandon(std::move_only_function<void()> handler);
+   void OnAbandon(std::move_only_function<void(bool abandoned)> handler);
+
+   /**
+    * @brief Explicitly request cancellation of a pending promise.
+    *
+    * Invokes the registered `OnAbandon` handler with `abandoned == false` if the promise is not
+    * done. If the underlying operation already completed, this does nothing. Does not wait for
+    * completion and does not consume or invalidate this handle.
+    */
+   void Cancel() const noexcept;
 
    /**
     * @brief Chain a continuation to run on resolve.
@@ -403,6 +474,20 @@ public:
 
 private:
    Details details_{};
+
+   /**
+    * @brief Increment the ownership count of every non-null alternative in @p details.
+    */
+   static void AddHandles(Details const& details) noexcept;
+
+   /**
+    * @brief Release one handle from @p details and clear it.
+    *
+    * When this was the last handle of a pending promise with no awaiters and no handler, the
+    * promise is abandoned and this call waits for it to complete. When awaiters remain the state
+    * is pinned so the registered continuations can complete it.
+    */
+   static void ReleaseDetails(Details& details) noexcept;
 
    /**
     * @brief Type-erased awaitable for VPromise.

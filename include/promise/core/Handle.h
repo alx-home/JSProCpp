@@ -331,6 +331,31 @@ public:
     */
    [[nodiscard]] bool Done(Lock lock) const;
 
+   /**
+    * @brief Record that a new owning promise handle refers to this state.
+    *
+    * Handles are reference-counted so that abandonment only happens when the last handle is gone:
+    * dropping one copy out of several is a normal shared-ownership event, not an abandonment.
+    *
+    * @note Uses the default (sequentially consistent) ordering: this helper does not know the
+    *       caller's synchronization context, and picking a weaker order here would silently weaken
+    *       every caller. Callers that need a weaker order must synchronize through their own
+    *       atomic, not through this helper.
+    */
+   void AddHandle() noexcept { handles_.fetch_add(1); }
+
+   /**
+    * @brief Record that one owning promise handle stopped referring to this state.
+    *
+    * @return The number of handles still alive.
+    *
+    * @note Uses the default (sequentially consistent) ordering for the same reason as
+    *       AddHandle(): the decrement is a generic bookkeeping step and the caller owns the
+    *       surrounding synchronization. The result is the count observed after this removal, so a
+    *       return value of zero means this was the last handle.
+    */
+   [[nodiscard]] std::size_t RemoveHandle() noexcept { return handles_.fetch_sub(1) - 1; }
+
 protected:
    /** @brief Shared mutex protecting promise state. */
    mutable std::shared_mutex mutex_{};
@@ -350,8 +375,13 @@ protected:
     */
    std::shared_ptr<Resolver<T>> resolver_{nullptr};
 
+   /** @brief Number of owning promise handles currently referring to this state. */
+   std::atomic<std::size_t> handles_{0};
    /** @brief Set once no external handle can await this promise anymore. */
    std::atomic<bool> abandoned_{false};
+   /** @brief Set once cancellation was requested or an abandon handler ran; suppresses duplicates.
+    */
+   std::atomic<bool> cancel_requested_{false};
    /** @brief Set once this promise was detached as fire-and-forget. */
    bool detached_{false};
 

@@ -26,12 +26,543 @@ SOFTWARE.
 
 #include "promise.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <cstdint>
+#include <deque>
+#include <exception>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <utility>
 
+namespace promise::detail {
+
+/**
+ * @brief Shared lock state: ownership, FIFO waiter queue and lifetime flag.
+ *
+ * Held by the Mutex, by every queued waiter's abandon handler and by every LockGuard state, so no
+ * raw `Mutex*` is needed to release queued acquisitions or hand off ownership even after the Mutex
+ * object is gone.
+ */
+struct MutexState : std::enable_shared_from_this<MutexState> {
+   /** @brief Lifecycle of one acquisition request. Guarded by `mutex`. */
+   enum class Phase {
+      QUEUED,    /**< Waiting in `waiters`. */
+      GRANTED,   /**< Ownership was transferred to this waiter; resolution is in flight. */
+      SETTLED,   /**< Promise completed and ownership resolved. */
+      CANCELLED, /**< Cancelled while still queued. */
+   };
+
+   /** @brief One queued acquisition. */
+   struct Waiter {
+      std::shared_ptr<Resolve<void>> resolve_{};
+      std::shared_ptr<Reject>        reject_{};
+      std::exception_ptr             cancel_reason_{};
+      std::exception_ptr             destroyed_reason_{};
+      Phase                          phase_{Phase::QUEUED};
+      bool                           release_after_resolve_{false};
+   };
+
+   mutable std::mutex                  mutex_{};
+   bool                                owned_{false};
+   bool                                closed_{false};
+   std::deque<std::shared_ptr<Waiter>> waiters_{};
+
+   /** @brief Enqueue or immediately grant one acquisition. */
+   [[nodiscard]] WPromise<void> Lock();
+
+   /** @brief Release ownership held by a LockGuard or by `Mutex::UnLock()`. */
+   void UnLock();
+
+   /** @brief Whether the mutex is currently owned. */
+   [[nodiscard]] bool OwnsLock() const;
+
+   /** @brief Reject every waiter still queued; called when the Mutex is destroyed. */
+   void Close() noexcept;
+
+   /** @brief Cancel a waiter whose promise was abandoned or explicitly cancelled. */
+   void CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) noexcept;
+
+private:
+   /** @brief Pop the next queued waiter and mark it Granted. Requires `mutex`. */
+   [[nodiscard]] std::shared_ptr<Waiter> PopNextLocked() noexcept;
+
+   /** @brief Resolve @p waiter; if it lost to a cancellation, pass ownership on. */
+   void DeliverOrAdvance(std::shared_ptr<Waiter> waiter) noexcept;
+
+   /** @brief Pass ownership to the next queued waiter, or free the mutex if none remains. */
+   void AdvanceOwnership() noexcept;
+};
+
+/**
+ * @brief Shared ownership state of one LockGuard.
+ *
+ * `flags_` packs the ALIVE and OWNED bits so guard destruction and successful acquisition can race
+ * without leaking or double-releasing the lock: whichever side clears ALIVE/OWNED first owns the
+ * release.
+ *
+ * All accesses to `flags_` use the default (sequentially consistent) atomic ordering. These
+ * helpers are entered from unrelated threads (the locking continuation, the guard owner, the
+ * destructor) and their methods do not know which synchronization context they run in, so they do
+ * not assume weaker ordering.
+ */
+struct LockGuardState : std::enable_shared_from_this<LockGuardState> {
+   static constexpr std::uint32_t ALIVE = 1;
+   static constexpr std::uint32_t OWNED = 2;
+
+   Mutex*                      mutex_{nullptr};
+   std::shared_ptr<MutexState> mutex_state_{};
+   LockGuard::UnlockCallback   unlock_{};
+   std::atomic<std::uint32_t>  flags_{ALIVE};
+
+   LockGuardState(Mutex& mutex, LockGuard::UnlockCallback unlock);
+   ~LockGuardState();
+
+   LockGuardState(LockGuardState const&)            = delete;
+   LockGuardState& operator=(LockGuardState const&) = delete;
+
+   /** @brief Acquires the mutex; the returned promise supports cancellation while queued. */
+   [[nodiscard]] WPromise<void> Lock();
+
+   /** @brief Whether this guard currently owns the lock. */
+   [[nodiscard]] bool OwnsLock() const noexcept;
+
+   /** @brief Release ownership if held (explicit Unlock or state teardown). */
+   void Unlock() noexcept;
+
+   /** @brief Called by the LockGuard destructor: marks the guard gone and releases if owned. */
+   void OnGuardDestroyed() noexcept;
+
+   /** @brief Claim ownership after acquisition; fails if the guard was already destroyed. */
+   [[nodiscard]] bool TryMarkOwned() noexcept;
+
+   /** @brief Release the underlying mutex using the custom callback or the shared state. */
+   void ReleaseMutex() noexcept;
+};
+
+/**
+ * @brief Holds the inner acquisition of a forwarding operation so outer cancellation can reach it.
+ */
+struct CancelSlot {
+   std::mutex                      mutex_{};
+   bool                            cancelled_{false};
+   std::shared_ptr<WPromise<void>> inner_{};
+
+   void Set(WPromise<void> const& promise) {
+      bool cancel_now = false;
+      {
+         std::scoped_lock lock{mutex_};
+         if (cancelled_) {
+            cancel_now = true;
+         } else {
+            inner_ = std::make_shared<WPromise<void>>(promise);
+         }
+      }
+
+      if (cancel_now) {
+         promise.Cancel();
+      }
+   }
+
+   void Cancel() noexcept {
+      std::shared_ptr<WPromise<void>> target{};
+      {
+         std::scoped_lock lock{mutex_};
+         cancelled_ = true;
+         target     = std::move(inner_);
+      }
+
+      if (target) {
+         target->Cancel();
+      }
+   }
+};
+
+WPromise<void>
+MutexState::Lock() {
+   auto [promise, resolve, reject] = WPromise<void>::Create();
+
+   auto waiter               = std::make_shared<Waiter>();
+   waiter->resolve_          = std::move(resolve);
+   waiter->reject_           = std::move(reject);
+   waiter->cancel_reason_    = std::make_exception_ptr(Exception{"Mutex lock wait cancelled"});
+   waiter->destroyed_reason_ = std::make_exception_ptr(Exception{"Mutex destroyed"});
+
+   bool acquired_now = false;
+   bool was_closed   = false;
+   {
+      std::scoped_lock lock{mutex_};
+      if (closed_) {
+         was_closed = true;
+      } else if (!owned_) {
+         owned_       = true;
+         acquired_now = true;
+      } else {
+         waiters_.push_back(waiter);
+      }
+   }
+
+   if (was_closed) {
+      try {
+         (*waiter->reject_)(waiter->destroyed_reason_);
+      } catch (...) {
+      }
+
+      return promise;
+   }
+
+   if (acquired_now) {
+      try {
+         (*waiter->resolve_)();
+      } catch (...) {
+      }
+
+      return promise;
+   }
+
+   try {
+      // If the last handle of the returned promise is dropped while still queued, cancel the
+      // request instead of waiting for (and then leaking) ownership nobody will release.
+      promise.OnAbandon([self = shared_from_this(), waiter](bool abandoned) noexcept {
+         self->CancelWaiter(waiter, abandoned);
+      });
+   } catch (...) {
+      CancelWaiter(waiter, true);
+      throw;
+   }
+
+   return promise;
+}
+
+std::shared_ptr<MutexState::Waiter>
+MutexState::PopNextLocked() noexcept {
+   while (!waiters_.empty()) {
+      auto waiter = std::move(waiters_.front());
+      waiters_.pop_front();
+
+      if (waiter->phase_ != Phase::QUEUED) {
+         continue;
+      }
+
+      waiter->phase_ = Phase::GRANTED;
+      return waiter;
+   }
+
+   return {};
+}
+
+void
+MutexState::DeliverOrAdvance(std::shared_ptr<Waiter> waiter) noexcept {
+   for (;;) {
+      bool delivered = false;
+
+      try {
+         delivered = waiter->resolve_ && (*waiter->resolve_)();
+      } catch (...) {
+         delivered = false;
+      }
+
+      bool release = false;
+      {
+         std::scoped_lock lock{mutex_};
+         if (waiter->phase_ == Phase::GRANTED) {
+            waiter->phase_ = Phase::SETTLED;
+         }
+
+         release = !delivered || waiter->release_after_resolve_;
+      }
+
+      if (delivered && !release) {
+         return;
+      }
+
+      // Either the promise was rejected concurrently (grant lost) or its owner was abandoned and
+      // no consumer took over: pass ownership on.
+      std::shared_ptr<Waiter> next{};
+      {
+         std::scoped_lock lock{mutex_};
+
+         next = PopNextLocked();
+         if (!next) {
+            owned_ = false;
+            return;
+         }
+      }
+
+      waiter = std::move(next);
+   }
+}
+
+void
+MutexState::AdvanceOwnership() noexcept {
+   std::shared_ptr<Waiter> next{};
+   {
+      std::scoped_lock lock{mutex_};
+
+      next = PopNextLocked();
+      if (!next) {
+         owned_ = false;
+         return;
+      }
+   }
+
+   DeliverOrAdvance(std::move(next));
+}
+
+void
+MutexState::CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) noexcept {
+   bool reject_queued = false;
+   {
+      std::scoped_lock lock{mutex_};
+      if (waiter->phase_ == Phase::QUEUED) {
+         waiter->phase_ = Phase::CANCELLED;
+
+         auto const it = std::ranges::find(waiters_, waiter);
+         if (it != waiters_.end()) {
+            waiters_.erase(it);
+         }
+
+         reject_queued = true;
+      } else if (waiter->phase_ == Phase::GRANTED) {
+         // Explicit cancellation loses to a grant that is already being delivered: the consumer
+         // receives ownership normally. Abandonment (no consumer remains) must make sure ownership
+         // is not left with a rejected or unobserved promise.
+         if (!abandoned) {
+            return;
+         }
+      } else {
+         return;
+      }
+   }
+
+   if (reject_queued) {
+      try {
+         if (waiter->reject_) {
+            (*waiter->reject_)(waiter->cancel_reason_);
+         }
+      } catch (...) {
+      }
+      return;
+   }
+
+   // Granted + abandoned: try to reject before the grant thread resolves the promise.
+   bool rejected = false;
+   try {
+      rejected = waiter->reject_ && (*waiter->reject_)(waiter->cancel_reason_);
+   } catch (...) {
+      rejected = false;
+   }
+
+   if (rejected) {
+      // The grant thread's Resolve now returns false and it passes ownership on.
+      return;
+   }
+
+   // Resolution won the race. Tell the grant thread to release ownership once it observes this,
+   // or release it ourselves if the grant thread already settled.
+   bool advance_now = false;
+   {
+      std::scoped_lock lock{mutex_};
+
+      if (waiter->phase_ == Phase::SETTLED) {
+         advance_now = true;
+      } else if (waiter->phase_ == Phase::GRANTED) {
+         waiter->release_after_resolve_ = true;
+      } else if (waiter->phase_ == Phase::CANCELLED) {
+         return;
+      } else {
+         advance_now = true;
+      }
+   }
+
+   if (advance_now) {
+      AdvanceOwnership();
+   }
+}
+
+void
+MutexState::UnLock() {
+   std::shared_ptr<Waiter> next{};
+   {
+      std::scoped_lock lock{mutex_};
+      if (!owned_) {
+         assert(false && "Mutex::UnLock called while the mutex is not owned");
+         return;
+      }
+
+      next = PopNextLocked();
+      if (!next) {
+         owned_ = false;
+         return;
+      }
+   }
+
+   DeliverOrAdvance(std::move(next));
+}
+
+bool
+MutexState::OwnsLock() const {
+   std::scoped_lock lock{mutex_};
+   return owned_;
+}
+
+void
+MutexState::Close() noexcept {
+   std::deque<std::shared_ptr<Waiter>> pending{};
+   {
+      std::scoped_lock lock{mutex_};
+      if (closed_) {
+         return;
+      }
+      closed_ = true;
+
+      for (auto& waiter : waiters_) {
+         if (waiter && waiter->phase_ == Phase::QUEUED) {
+            waiter->phase_ = Phase::CANCELLED;
+            pending.push_back(std::move(waiter));
+         }
+      }
+
+      waiters_.clear();
+   }
+
+   for (auto& waiter : pending) {
+      try {
+         if (waiter && waiter->reject_) {
+            (*waiter->reject_)(waiter->destroyed_reason_);
+         }
+      } catch (...) {
+      }
+   }
+}
+
+LockGuardState::LockGuardState(Mutex& mutex, LockGuard::UnlockCallback unlock)
+   : mutex_(&mutex)
+   , mutex_state_(mutex.state_)
+   , unlock_(std::move(unlock)) {}
+
+LockGuardState::~LockGuardState() {
+   auto const flags = flags_.exchange(0);
+   if ((flags & OWNED) != 0) {
+      ReleaseMutex();
+   }
+}
+
+bool
+LockGuardState::OwnsLock() const noexcept {
+   return (flags_.load() & OWNED) != 0;
+}
+
+bool
+LockGuardState::TryMarkOwned() noexcept {
+   auto flags = flags_.load();
+   for (;;) {
+      if ((flags & ALIVE) == 0) {
+         return false;
+      }
+
+      if ((flags & OWNED) != 0) {
+         return false;
+      }
+
+      if (flags_.compare_exchange_weak(flags, flags | OWNED)) {
+         return true;
+      }
+   }
+}
+
+void
+LockGuardState::ReleaseMutex() noexcept {
+   try {
+      if (unlock_) {
+         if (mutex_) {
+            unlock_(*mutex_);
+         }
+      } else if (mutex_state_) {
+         mutex_state_->UnLock();
+      }
+   } catch (...) {
+   }
+}
+
+void
+LockGuardState::Unlock() noexcept {
+   auto flags = flags_.load();
+   for (;;) {
+      if ((flags & OWNED) == 0) {
+         return;
+      }
+
+      if (flags_.compare_exchange_weak(flags, flags & ~OWNED)) {
+         ReleaseMutex();
+         return;
+      }
+   }
+}
+
+void
+LockGuardState::OnGuardDestroyed() noexcept {
+   auto flags = flags_.load();
+   for (;;) {
+      auto const next = flags & ~(ALIVE | OWNED);
+      if (flags_.compare_exchange_weak(flags, next)) {
+         if ((flags & OWNED) != 0) {
+            ReleaseMutex();
+         }
+
+         return;
+      }
+   }
+}
+
+WPromise<void>
+LockGuardState::Lock() {
+   auto const flags = flags_.load();
+   if ((flags & ALIVE) == 0) {
+      return WPromise<void>::Reject<Exception>("LockGuard is no longer alive");
+   }
+
+   if ((flags & OWNED) != 0) {
+      return WPromise<void>::Reject<Exception>("LockGuard already owns the lock");
+   }
+
+   auto self  = shared_from_this();
+   auto inner = std::make_shared<WPromise<void>>(mutex_state_->Lock());
+
+   auto result = (*inner).Then([self]() {
+      if (!self->TryMarkOwned()) {
+         // The guard was destroyed while the acquisition was in flight: nobody is left to unlock,
+         // so release the lock again immediately.
+         self->ReleaseMutex();
+      }
+   });
+
+   try {
+      result.OnAbandon([inner](bool) noexcept {
+         inner->Cancel();
+      });
+   } catch (...) {
+      inner->Cancel();
+      throw;
+   }
+
+   return result;
+}
+
+}  // namespace promise::detail
+
 namespace promise {
+
+Mutex::Mutex()
+   : state_(std::make_shared<detail::MutexState>()) {}
+
+Mutex::~Mutex() {
+   if (state_) {
+      state_->Close();
+   }
+}
 
 /** @brief Dereferences to the underlying promise.
  *
@@ -47,107 +578,7 @@ Mutex::operator*() {
  */
 WPromise<void>
 Mutex::Lock() {
-   auto [promise, resolve, reject] = WPromise<void>::Create();
-
-   auto waiter      = std::make_shared<Waiter>();
-   waiter->resolve_ = std::move(resolve);
-   waiter->reject_  = std::move(reject);
-
-   bool acquired_now = false;
-   {
-      std::unique_lock lock{mutex_};
-      if (!owned_) {
-         owned_       = true;
-         acquired_now = true;
-      } else {
-         waiters_.push_back(waiter);
-      }
-   }
-
-   if (acquired_now) {
-      (*waiter->resolve_)();
-      return std::move(promise);
-   }
-
-   try {
-      // If the caller drops the returned handle while still queued, cancel the request instead
-      // of waiting for (and then leaking) ownership that nobody can release.
-      promise.OnAbandon([this, waiter]() noexcept {
-         CancelWaiter(waiter);
-      });
-   } catch (...) {
-      {
-         std::unique_lock lock{mutex_};
-         waiter->state_ = Waiter::State::CANCELLED;
-      }
-
-      try {
-         (*waiter->reject_)(Exception{"Mutex lock wait cancelled"});
-      } catch (...) {
-      }
-
-      throw;
-   }
-
-   return std::move(promise);
-}
-
-bool
-Mutex::HandOffLocked(std::shared_ptr<Resolve<void>>& next) noexcept {
-   while (!waiters_.empty()) {
-      auto waiter = std::move(waiters_.front());
-      waiters_.pop_front();
-
-      if (waiter->state_ != Waiter::State::WAITING) {
-         continue;
-      }
-
-      waiter->state_ = Waiter::State::GRANTED;
-      next           = std::move(waiter->resolve_);
-      return true;
-   }
-
-   owned_ = false;
-   return false;
-}
-
-void
-Mutex::CancelWaiter(std::shared_ptr<Waiter> const& waiter) noexcept {
-   std::shared_ptr<Resolve<void>> next{};
-   bool                           complete = false;
-   bool                           handed   = false;
-
-   try {
-      std::unique_lock lock{mutex_};
-      if (waiter->state_ == Waiter::State::WAITING) {
-         waiter->state_ = Waiter::State::CANCELLED;
-         complete       = true;
-      } else if (waiter->state_ == Waiter::State::GRANTED) {
-         waiter->state_ = Waiter::State::RELEASED;
-         handed         = HandOffLocked(next);
-         complete       = true;
-      }
-   } catch (...) {
-      return;
-   }
-
-   if (!complete) {
-      return;
-   }
-
-   try {
-      if (waiter->reject_) {
-         (*waiter->reject_)(Exception{"Mutex lock wait cancelled"});
-      }
-   } catch (...) {
-   }
-
-   if (handed && next) {
-      try {
-         (*next)();
-      } catch (...) {
-      }
-   }
+   return state_->Lock();
 }
 
 /**
@@ -155,21 +586,7 @@ Mutex::CancelWaiter(std::shared_ptr<Waiter> const& waiter) noexcept {
  */
 void
 Mutex::UnLock() {
-   std::shared_ptr<Resolve<void>> next{};
-   bool                           handed = false;
-   {
-      std::unique_lock lock{mutex_};
-      assert(owned_);
-      if (!owned_) {
-         return;
-      }
-
-      handed = HandOffLocked(next);
-   }
-
-   if (handed && next) {
-      (*next)();
-   }
+   state_->UnLock();
 }
 
 /**
@@ -177,105 +594,65 @@ Mutex::UnLock() {
  */
 bool
 Mutex::OwnsLock() const {
-   std::scoped_lock lock{mutex_};
-   return owned_;
-}
-
-/** @brief Constructs a LockGuard associated with a Mutex without acquiring the lock.
- *
- * @param mutex The mutex to associate with this guard.
- * @param unlock Non-throwing callback used by Unlock() and the destructor to release the mutex.
- * This callback can implement a custom release strategy, for example by dispatching the unlock
- * operation to another thread.
- */
-LockGuard::State::State(Mutex& mutex, UnlockCallback unlock)
-   : mutex_(&mutex)
-   , unlock_(std::move(unlock)) {}
-
-LockGuard::State::~State() { Unlock(); }
-
-bool
-LockGuard::State::OwnsLock() const noexcept {
-   return owned_.load(std::memory_order_acquire);
-}
-
-void
-LockGuard::State::Unlock() noexcept {
-   if (!owned_.exchange(false, std::memory_order_acq_rel)) {
-      return;
-   }
-
-   assert(mutex_);
-   try {
-      if (unlock_) {
-         unlock_(*mutex_);
-      } else if (mutex_) {
-         mutex_->UnLock();
-      }
-   } catch (...) {
-   }
-}
-
-WPromise<void>
-LockGuard::State::Lock() {
-   auto self = shared_from_this();
-   assert(self);
-   assert(mutex_);
-   assert(!owned_.load(std::memory_order_acquire));
-
-   return [self]() -> Promise<void> {
-      co_await self->mutex_->Lock();
-
-      [[maybe_unused]] bool was_owned = self->owned_.exchange(true, std::memory_order_acq_rel);
-      assert(!was_owned && "LockGuard already owns the lock");
-   };
+   return state_->OwnsLock();
 }
 
 LockGuard::LockGuard(Mutex& mutex, UnlockCallback unlock)
-   : state_(std::make_shared<State>(mutex, std::move(unlock))) {}
+   : state_(std::make_shared<detail::LockGuardState>(mutex, std::move(unlock))) {}
 
-/** @brief Creates a LockGuard and acquires the mutex.
- *
- * @param mutex The mutex to lock.
- * @param defer_lock - If true, the LockGuard will be created without acquiring the lock. The
- *                         caller must call Lock() to acquire the mutex.
- *                   - If false (default), the LockGuard will acquire the lock upon creation.
- * @return A promise that resolves to the created LockGuard once the mutex is acquired.
- */
+/** @brief Creates a LockGuard and acquires the mutex. */
 WPromise<LockGuard>
 LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) {
-   return [&mutex, defer_lock, unlock = std::move(unlock)]() mutable -> Promise<LockGuard> {
-      auto lock = LockGuard(mutex, std::move(unlock));
+   auto guard = std::make_shared<LockGuard>(mutex, std::move(unlock));
 
-      if (!defer_lock) {
-         co_await lock.Lock();
-      }
-      co_return lock;
+   if (defer_lock) {
+      return WPromise<LockGuard>::Resolve(std::move(*guard));
+   }
+
+   auto [promise, resolve, reject] = WPromise<LockGuard>::Create();
+
+   auto inner = std::make_shared<WPromise<void>>(guard->Lock());
+
+   auto chain = (*inner)
+                  .Then([guard, resolve = std::move(resolve)]() mutable {
+                     (*resolve)(std::move(*guard));
+                  })
+                  .Catch([reject = std::move(reject)](std::exception_ptr exception) mutable {
+                     (*reject)(std::move(exception));
+                  });
+
+   // Keep the inner handle and the continuation chain alive for as long as the returned promise
+   // exists; dropping the returned promise cancels the queued acquisition through `inner`.
+   struct Bridge {
+      Bridge(std::shared_ptr<WPromise<void>> inner_handle, WPromise<void>&& continuation)
+         : inner_(std::move(inner_handle))
+         , chain_(std::move(continuation)) {}
+
+      std::shared_ptr<WPromise<void>> inner_{};
+      WPromise<void>                  chain_;
    };
+   auto bridge = std::make_shared<Bridge>(inner, std::move(chain));
+
+   try {
+      promise.OnAbandon([bridge](bool) noexcept {
+         bridge->inner_->Cancel();
+      });
+   } catch (...) {
+      bridge->inner_->Cancel();
+      throw;
+   }
+
+   return promise;
 }
 
-/** @brief Move constructor for LockGuard.
- * @param right The LockGuard to move from.
- *
- * @note If this LockGuard currently owns the lock, it will be released before acquiring the new
- * lock. After the move, the source LockGuard will no longer own any lock.
- */
 LockGuard::LockGuard(LockGuard&& right) noexcept
    : state_(std::move(right.state_)) {}
 
-/** @brief Move assignment operator for LockGuard.
- * @param right The LockGuard to move from.
- *
- * @return A reference to this LockGuard after the move.
- *
- * @note If this LockGuard currently owns the lock, it will be released before acquiring the new
- * lock. After the move, the source LockGuard will no longer own any lock.
- */
 LockGuard&
 LockGuard::operator=(LockGuard&& right) noexcept {
    if (this != &right) {
       if (state_) {
-         state_->Unlock();
+         state_->OnGuardDestroyed();
       }
 
       state_ = std::move(right.state_);
@@ -287,14 +664,11 @@ LockGuard::operator=(LockGuard&& right) noexcept {
 /** @brief Destroys the LockGuard, releasing the mutex if owned. */
 LockGuard::~LockGuard() {
    if (state_) {
-      state_->Unlock();
+      state_->OnGuardDestroyed();
    }
 }
 
-/** @brief Releases the mutex if owned.
- *
- * @note The lock must be acquired before calling this method, otherwise undefined behavior occurs.
- */
+/** @brief Releases the mutex if owned. */
 void
 LockGuard::Unlock() {
    assert(state_);
@@ -306,27 +680,52 @@ LockGuard::Unlock() {
    state_->Unlock();
 }
 
-/** @brief Checks if the LockGuard currently owns the lock.
- *
- * @return True if the LockGuard owns the lock, false otherwise.
- */
+/** @brief Checks if the LockGuard currently owns the lock. */
 bool
 LockGuard::OwnsLock() const {
    return state_ && state_->OwnsLock();
 }
 
-/** @brief Acquires the mutex for the current coroutine.
- *
- * @return A promise that resolves once the mutex is acquired.
- */
+/** @brief Acquires the mutex for the current coroutine. */
 WPromise<void>
 LockGuard::Lock() {
-   assert(state_);
    if (!state_) {
       return WPromise<void>::Reject<Exception>("LockGuard has no mutex");
    }
 
    return state_->Lock();
+}
+
+WPromise<void>
+LockGuard::ReacquireAfter(WPromise<void> wait) {
+   auto guard_state = state_;
+   if (!guard_state) {
+      return WPromise<void>::Reject<Exception>("LockGuard has no mutex");
+   }
+
+   if (guard_state->OwnsLock()) {
+      guard_state->Unlock();
+   }
+
+   auto slot = std::make_shared<detail::CancelSlot>();
+
+   auto task = std::move(wait).Then([guard_state, slot]() -> Promise<void> {
+      auto inner = guard_state->Lock();
+      slot->Set(inner);
+
+      co_await inner;
+   });
+
+   try {
+      task.OnAbandon([slot](bool) noexcept {
+         slot->Cancel();
+      });
+   } catch (...) {
+      slot->Cancel();
+      throw;
+   }
+
+   return task;
 }
 
 }  // namespace promise

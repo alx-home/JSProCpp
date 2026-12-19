@@ -42,6 +42,11 @@ SOFTWARE.
  *   - Reset() returns the state to its initial (not ready, not done) form for reuse.
  *   - IsDone() checks if the done state has been reached.
  *
+ * Thread safety: waiter registration and transitions are synchronized internally. Resolvers are
+ * invoked after releasing the internal lock so resumed continuations may re-enter the state (for
+ * example calling Reset()). Ready() and Done() are idempotent no-ops when already in the target
+ * state; the order in which concurrent transitions take effect is up to the caller.
+ *
  * Destroying a StatePromise calls Done() so waiting coroutines are unblocked.
  */
 class StatePromise {
@@ -112,14 +117,15 @@ public:
    /**
     * @brief Marks the promise as ready (non-terminal state).
     *
-    * Signals all waiters on WaitReady() and Wait().
+    * Resolves all waiters on WaitReady() and Wait(). No-op if already ready or done.
     */
    void Ready();
 
    /**
     * @brief Marks the promise as done (terminal state).
     *
-    * Signals all waiters on WaitDone(), Wait(), and WaitWithReject().
+    * Resolves all waiters on WaitDone() and Wait(); WaitWithReject()'s continuation turns the
+    * done signal into an End rejection. No-op if already done.
     * After Done(), IsDone() returns true and the state cannot be reused until Reset().
     */
    void Done();
@@ -156,20 +162,17 @@ private:
        std::shared_ptr<promise::Reject>>&& done_promise
    );
 
-   /**
-    * @brief Guards the promise/resolver members against concurrent transitions and waits.
-    *
-    * Transitions copy the handles they need under this lock and invoke the resolvers after
-    * releasing it, because resuming a waiter can re-enter the StatePromise (for example calling
-    * Reset() from a continuation) and would deadlock if the lock were still held.
-    */
+   /** @brief Protects the logical state and promise/resolver members. */
    mutable std::mutex mutex_;
+
+   /** @brief Logical state of the current cycle; guarded by `mutex_`. */
+   bool ready_{false};
+   /** @brief Logical state of the current cycle; guarded by `mutex_`. */
+   bool done_{false};
 
    WPromise<void>                          ready_promise_;
    std::shared_ptr<promise::Resolve<void>> ready_resolve_;
-   std::shared_ptr<promise::Reject>        ready_reject_;
 
    WPromise<void>                          done_promise_;
    std::shared_ptr<promise::Resolve<void>> done_resolve_;
-   std::shared_ptr<promise::Reject>        done_reject_;
 };

@@ -494,10 +494,19 @@ owning, awaitable handle you can store, pass around, or convert to type-erased p
 `ToPointer()` when you need to keep promises in containers or interfaces. `VPromise` uses `V` for
 Virtual (type-erased base class), and `WPromise` uses `W` for Wrapped (owning handle).
 
-Important: `WPromise<T>` is RAII-owning. If a live, non-detached promise reaches its destructor
-before it is done, the destructor waits for completion. This helps prevent unfinished async work
-from being dropped silently, but it also means true fire-and-forget flows should call `Detach()`
-explicitly.
+Important: `WPromise<T>` is RAII-owning. Handles are reference-counted: dropping a copy of a pending
+promise while another handle or a registered continuation (`Then`/`Catch`/`Finally`/`co_await`)
+still refers to it is a normal shared-ownership event. When the **last** handle is gone and the
+promise is still pending with no awaiters, the destructor waits for completion. This helps prevent
+unfinished async work from being dropped silently, but it also means true fire-and-forget flows
+should call `Detach()` explicitly.
+
+Cancellation-aware promises (for example `Mutex::Lock()` or `LockGuard::Lock()`) register an
+`OnAbandon` handler. The handler receives `true` when the last handle was dropped while the promise
+was pending and `false` when `WPromise::Cancel()` requested cancellation explicitly. The handler
+must ensure the promise completes (typically by rejecting it), because the dropping destructor
+waits for completion after the handler returns. Dropping a cancellation-aware handle is a supported
+cancellation and does not emit the dropped-promise diagnostic.
 
 If a function returns a promise handle (not a coroutine), use `WPromise<T>`.
 There is no way in C++ to distinguish a function returning a promise from a coroutine promise
@@ -815,14 +824,30 @@ Notes:
 - `OwnsLock()` indicates whether the guard currently owns the lock.
 - `LockGuard` destructor releases the lock automatically if still owned.
 - Multiple waiters are serialized: only one guard owns the lock at a time.
-- `LockGuard` keeps its ownership state in a shared block captured by the coroutines it starts, so
-  destroying the guard while a `Lock()` is still queued is safe: if the lock is acquired later, the
-  last reference releases it again instead of leaving it held by a destroyed guard.
-- Dropping a pending `Mutex::Lock()` or `LockGuard::Lock()` handle cancels the queued request and
-  rejects the dropped promise with `promise::Exception` instead of blocking until acquisition and
-  leaking the lock. The cancelled waiter is skipped and the next waiter in FIFO order is granted
-  ownership. Dropping such a handle is a supported cancellation and does not emit the
-  dropped-promise diagnostic.
+- `LockGuard` keeps its ownership state in a shared block referenced by its pending acquisitions,
+  so destroying the guard while a `Lock()` is still queued is safe: if the lock is acquired later,
+  it is released again immediately instead of staying held by a destroyed guard. The lock itself
+  has a shared state as well, so a `LockGuard` may outlive its `Mutex` when no custom unlock
+  callback is used; custom callbacks receive a `Mutex&` and therefore require the `Mutex` to
+  outlive them.
+- Dropping the **last** handle of a pending `Mutex::Lock()`, `LockGuard::Lock()`,
+  `LockGuard::Create()` or the reacquisition of `CVPromise::Wait(lock)` cancels any still-queued
+  request and rejects the promise with `promise::Exception` instead of blocking until acquisition
+  and leaking the lock. The cancelled waiter is removed from the queue and the next waiter in FIFO
+  order is granted ownership. Dropping such a handle is a supported cancellation and does not emit
+  the dropped-promise diagnostic.
+- Copies of a handle share ownership: dropping one copy does not cancel anything and does not
+  block; only the last handle is abandoned. Dropping a source that still has registered
+  continuations (for example an lvalue `.Then(...)`) also does not cancel it: the continuation is
+  a consumer and keeps the promise state alive until it completes.
+- Once ownership has been granted, the acquisition is complete and cancelling it has no further
+  effect; for `LockGuard` the guard owns the lock, and for a resolved raw `Mutex::Lock()` promise
+  the holder is responsible for calling `UnLock()`.
+- Destroying a `Mutex` rejects every waiter that is still queued with `promise::Exception`
+  ("Mutex destroyed").
+- `WPromise::Cancel()` lets a wrapper explicitly request cancellation of an inner pending promise
+  (used by `LockGuard` and `CVPromise` forwarding). It invokes the `OnAbandon` handler with
+  `abandoned == false` and does nothing if the promise already completed.
 
 ## `CVPromise` for async notification
 
@@ -876,8 +901,11 @@ Notes:
 - `Wait()` returns a `WPromise<void>`; `CVPromise` can also be used directly in `co_await` via `operator*()`.
 - `Wait(lock)` releases an owned `LockGuard` before waiting and reacquires it on notify.
 - The wait captures the guard's shared ownership state rather than a reference to the guard itself,
-  so destroying the `LockGuard` while the wait is pending is safe. If the guard is gone when the
-  notification arrives, the reacquired lock is released as soon as the continuation finishes.
+  so destroying the `LockGuard` while the wait is pending is safe. If the guard is gone before the
+  reacquisition starts, the returned promise is rejected with `promise::Exception`; if the guard
+  dies while the reacquisition is still queued, the acquired lock is released again immediately.
+- Dropping the last handle of the promise returned by `Wait(lock)` while waiting for the lock
+  reacquisition cancels that queued reacquisition.
 - `Notify()` resolves all current waiters (one-shot signal).
 - Destroying or rejecting a `CVPromise` rejects outstanding waiters with `CVPromise::End`.
 
@@ -935,8 +963,10 @@ Destroying a `StatePromise` calls `Done()` so waiting coroutines are unblocked.
 Thread safety: waiter registration (`Wait*`, `IsDone`) and transitions (`Ready`, `Done`, `Reset`) are
 synchronized by an internal mutex, so they can be called from different threads without data races.
 Resolvers are invoked after releasing that mutex, which lets a resumed continuation re-enter the
-`StatePromise` (for example calling `Reset()`). The order in which concurrent transitions take
-effect is still up to the caller's synchronization.
+`StatePromise` (for example calling `Reset()`). `Ready()` and `Done()` are idempotent no-ops when the
+state is already ready/done, and `Reset()` retires superseded promises safely if a concurrent
+transition is still resolving them. The order in which concurrent transitions take effect is still
+up to the caller's synchronization.
 
 ## `promise::Pool` and `promise::MessageQueue`
 
@@ -971,6 +1001,11 @@ Notes:
   Dropping it is safe: the destructor tells the worker that no awaiter is coming and still waits for
   the queued work to finish.
 - `MessageQueue::Ensure(...)` is the helper to use when a continuation must run in the message-queue thread context. In practice, use `co_await queue.Ensure();` to switch execution back into that queue when the current code may be running on a different thread, then continue the coroutine from there.
+- User-written utilities can observe a promise without owning a handle through `WPromise::Watch()`:
+  the returned `Watcher` keeps the promise state alive and provides `WaitAwaited()`, `WaitDone()`
+  and `Done()` without counting as an owning handle, so dropping the last real handle still
+  abandons/cancels the promise and wakes waits in progress. `Pool` itself is built on this public
+  API rather than on privileged access to `WPromise`.
 - `Ensure(...)` is currently an alias for `Dispatch(...)` on a single worker thread.
 - `MessageQueue::ThreadId()` returns the queue thread id.
 

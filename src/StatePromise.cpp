@@ -27,6 +27,7 @@ SOFTWARE.
 #include "promise.h"
 
 #include <cassert>
+#include <optional>
 #include <utility>
 
 /** @brief Constructs a new StatePromise with a fresh promise state. */
@@ -42,11 +43,7 @@ StatePromise::StatePromise()
        }()
      ) {}
 
-/** @brief Constructs a StatePromise from pre-created promise components.
- *
- * @param ready_promise Tuple containing the ready promise, resolve callback, and reject callback.
- * @param done_promise Tuple containing the done promise, resolve callback, and reject callback
- */
+/** @brief Constructs a StatePromise from pre-created promise components. */
 StatePromise::StatePromise(
   std::tuple<
     WPromise<void>,
@@ -59,41 +56,27 @@ StatePromise::StatePromise(
 )
    : ready_promise_(std::move(std::get<0>(ready_promise)))
    , ready_resolve_(std::move(std::get<1>(ready_promise)))
-   , ready_reject_(std::move(std::get<2>(ready_promise)))
    , done_promise_(std::move(std::get<0>(done_promise)))
-   , done_resolve_(std::move(std::get<1>(done_promise)))
-   , done_reject_(std::move(std::get<2>(done_promise))) {}
+   , done_resolve_(std::move(std::get<1>(done_promise))) {}
 
-/** @brief Marks the state promise as done during destruction.
- *
- * This unblocks waiters by transitioning internal promises to their done state.
- */
+/** @brief Marks the state promise as done during destruction. */
 StatePromise::~StatePromise() { Done(); }
 
-/** @brief Get the promise resolved when Ready() is called.
- *
- * @return Promise resolved when Ready() is called.
- */
+/** @brief Get the promise resolved when Ready() is called. */
 WPromise<void>
 StatePromise::WaitReady() const {
    std::scoped_lock lock{mutex_};
    return ready_promise_;
 }
 
-/** @brief Get the promise resolved when Done() is called.
- *
- * @return Promise resolved when Done() is called.
- */
+/** @brief Get the promise resolved when Done() is called. */
 WPromise<void>
 StatePromise::WaitDone() const {
    std::scoped_lock lock{mutex_};
    return done_promise_;
 }
 
-/** @brief Get the promise resolved when either Ready() or Done() is called.
- *
- * @return Promise that completes when either WaitReady() or WaitDone() completes.
- */
+/** @brief Get the promise resolved when either Ready() or Done() is called. */
 WPromise<void>
 StatePromise::Wait() const {
    auto [done, ready] = [this] {
@@ -104,10 +87,7 @@ StatePromise::Wait() const {
    return promise::Race(std::move(done), std::move(ready));
 }
 
-/** @brief Get the promise resolved when either Ready() or Done() is called.
- *
- * @return Promise that completes when either WaitReady() or WaitDone() completes.
- */
+/** @brief Get the promise resolved when either Ready() or Done() is called. */
 WPromise<void>
 StatePromise::WaitWithReject() const {
    auto [done, ready] = [this] {
@@ -125,10 +105,7 @@ StatePromise::WaitWithReject() const {
    );
 }
 
-/** @brief Waits for the promise to be done with rejection.
- *
- * @return A promise that rejects when the state promise is done.
- */
+/** @brief Waits for the promise to be done with rejection. */
 [[nodiscard]] WPromise<void>
 StatePromise::WaitDoneWithReject() const {
    auto done = [this] {
@@ -141,18 +118,17 @@ StatePromise::WaitDoneWithReject() const {
    });
 }
 
-/** @brief Marks the state as ready.
- *
- * Resets the done promise and notifies the ready promise.
- */
+/** @brief Marks the state as ready. */
 void
 StatePromise::Ready() {
    std::shared_ptr<promise::Resolve<void>> resolve{};
    {
       std::scoped_lock lock{mutex_};
-      assert(ready_resolve_);
-      assert(!ready_promise_.Done());
-      assert(!done_promise_.Done());
+      if (done_ || ready_) {
+         return;
+      }
+
+      ready_  = true;
       resolve = ready_resolve_;
    }
 
@@ -161,56 +137,88 @@ StatePromise::Ready() {
    (*resolve)();
 }
 
-/** @brief Marks the state as done and rejects waiters with end-of-life semantics. */
+/** @brief Marks the state as done. */
 void
 StatePromise::Done() {
    std::shared_ptr<promise::Resolve<void>> done{};
    std::shared_ptr<promise::Resolve<void>> ready{};
-   bool                                    ready_was_done = false;
+   bool                                    resolve_ready = false;
    {
       std::scoped_lock lock{mutex_};
-      assert(done_resolve_);
-      ready_was_done = ready_promise_.Done();
-      done           = done_resolve_;
-      ready          = ready_resolve_;
+      if (done_) {
+         return;
+      }
+
+      done_         = true;
+      resolve_ready = !ready_;
+      ready_        = true;
+      done          = done_resolve_;
+      if (resolve_ready) {
+         ready = ready_resolve_;
+      }
    }
 
    // Resolve done before ready for WaitWithReject() to reject with End() instead of resolving with
    // void.
    (*done)();
 
-   if (!ready_was_done) {
+   if (resolve_ready) {
       assert(ready);
       (*ready)();
    }
 }
 
-/** @brief Reports whether both internal promises reached the done state.
- *
- * @return true when both ready and done promises are resolved.
- */
+/** @brief Reports whether both internal promises reached the done state. */
 bool
 StatePromise::IsDone() const {
    std::scoped_lock lock{mutex_};
-   return done_promise_.Resolved() && ready_promise_.Resolved();
+   return done_ && ready_;
 }
 
-/** @brief Resets both internal promises to their initial pending state. */
+/** @brief Resets the promises to their initial pending state. */
 void
 StatePromise::Reset() {
-   std::scoped_lock lock{mutex_};
+   std::optional<WPromise<void>> retired_ready{};
+   std::optional<WPromise<void>> retired_done{};
 
-   if (done_promise_.Resolved()) {
-      assert(ready_promise_.Resolved());
+   {
+      std::scoped_lock lock{mutex_};
 
-      auto ready = Promise<void>::Create();
-      auto done  = Promise<void>::Create();
+      if (done_) {
+         auto [new_ready, new_ready_resolve, new_ready_reject] = Promise<void>::Create();
+         auto [new_done, new_done_resolve, new_done_reject]    = Promise<void>::Create();
+         (void)new_ready_reject;
+         (void)new_done_reject;
 
-      std::tie(ready_promise_, ready_resolve_, ready_reject_) = std::move(ready);
-      std::tie(done_promise_, done_resolve_, done_reject_)    = std::move(done);
-   } else if (ready_promise_.Resolved()) {
-      auto ready = Promise<void>::Create();
+         retired_ready.emplace(std::move(ready_promise_));
+         retired_done.emplace(std::move(done_promise_));
 
-      std::tie(ready_promise_, ready_resolve_, ready_reject_) = std::move(ready);
+         ready_promise_ = std::move(new_ready);
+         ready_resolve_ = std::move(new_ready_resolve);
+         done_promise_  = std::move(new_done);
+         done_resolve_  = std::move(new_done_resolve);
+         ready_         = false;
+         done_          = false;
+      } else if (ready_) {
+         auto [new_ready, new_ready_resolve, new_ready_reject] = Promise<void>::Create();
+         (void)new_ready_reject;
+
+         retired_ready.emplace(std::move(ready_promise_));
+
+         ready_promise_ = std::move(new_ready);
+         ready_resolve_ = std::move(new_ready_resolve);
+         ready_         = false;
+      }
+   }
+
+   // Retired promises may still be pending if a concurrent transition has committed to resolving
+   // them and has not run the resolver yet. Detach them so dropping the handles cannot trigger the
+   // dropped-handle diagnostic or block; their resolver completes them shortly.
+   if (retired_ready) {
+      std::move(*retired_ready).Detach();
+   }
+
+   if (retired_done) {
+      std::move(*retired_done).Detach();
    }
 }

@@ -90,23 +90,14 @@ CVPromise::Wait() const {
  */
 WPromise<void>
 CVPromise::Wait(promise::LockGuard& lock) const {
-   auto state = lock.state_;
-   assert(state);
-
    auto promise = [this] {
       std::shared_lock cv_lock{mutex_};
       return promise_;
    }();
-   if (state->OwnsLock()) {
-      lock.Unlock();
-   }
 
-   // Capture the shared lock state, not the guard itself: the guard may be destroyed while the
-   // wait is still pending. If it is gone when the notification arrives, the state's last
-   // reference releases the lock again instead of leaving it held with no owner.
-   return std::move(promise).Then([state]() -> Promise<void> {
-      co_await state->Lock();
-   });
+   // The guard forwards the reacquisition with cancellation support, captures its shared state
+   // rather than the guard itself, and handles moved-from guards by returning a rejected promise.
+   return lock.ReacquireAfter(std::move(promise));
 }
 
 /** @brief Dereferences to the underlying promise.

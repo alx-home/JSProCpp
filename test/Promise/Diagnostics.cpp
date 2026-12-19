@@ -83,3 +83,153 @@ TEST_CASE(
       REQUIRE_NOTHROW(promise::Log(promise::LogLevel::INFO, "default sink"));
    });
 }
+
+TEST_CASE("OnAbandon fires only when the last handle is dropped", "[Promise][Diagnostics]") {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [promise, resolve, reject] = WPromise<void>::Create();
+      (void)reject;
+
+      int  calls          = 0;
+      bool abandoned_flag = false;
+
+      promise.OnAbandon([&](bool abandoned) {
+         ++calls;
+         abandoned_flag = abandoned;
+         REQUIRE((*resolve)());
+      });
+
+      {
+         auto copy = promise;
+         REQUIRE(calls == 0);
+      }
+
+      // Dropping a copy must not abandon: another owning handle still exists.
+      REQUIRE(calls == 0);
+      REQUIRE(capture.entries.empty());
+
+      {
+         auto last = std::move(promise);
+         REQUIRE(last.Done() == false);
+      }
+
+      REQUIRE(calls == 1);
+      REQUIRE(abandoned_flag);
+      REQUIRE(capture.entries.empty());
+   });
+}
+
+TEST_CASE("OnAbandon handler replacement and clearing", "[Promise][Diagnostics]") {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [promise, resolve, reject] = WPromise<void>::Create();
+      (void)reject;
+
+      int first_calls  = 0;
+      int second_calls = 0;
+
+      promise.OnAbandon([&](bool) {
+         ++first_calls;
+      });
+      promise.OnAbandon([&](bool abandoned) {
+         ++second_calls;
+         REQUIRE(abandoned);
+         (*resolve)();
+      });
+
+      {
+         auto dropped = std::move(promise);
+      }
+
+      REQUIRE(first_calls == 0);
+      REQUIRE(second_calls == 1);
+      REQUIRE(capture.entries.empty());
+
+      // Clearing the handler removes it: dropping the last handle is reported as a dropped
+      // promise again. Resolve from another thread so the destructor's wait completes.
+      auto [cleared, cleared_resolve, cleared_reject] = WPromise<void>::Create();
+      (void)cleared_resolve;
+      int cleared_calls = 0;
+      cleared.OnAbandon([&](bool) {
+         ++cleared_calls;
+      });
+      cleared.OnAbandon({});
+
+      std::thread resolver([&] {
+         std::this_thread::sleep_for(10ms);
+         (*cleared_reject)(std::make_exception_ptr(TestError{"resolved after drop"}));
+      });
+
+      {
+         auto dropped = std::move(cleared);
+      }
+
+      resolver.join();
+
+      REQUIRE(cleared_calls == 0);
+      REQUIRE_FALSE(capture.entries.empty());
+      REQUIRE(capture.entries.back().first == promise::LogLevel::ERR);
+   });
+}
+
+TEST_CASE("OnAbandon explicit Cancel passes abandoned=false", "[Promise][Diagnostics]") {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [promise, resolve, reject] = WPromise<void>::Create();
+      (void)resolve;
+
+      int  calls          = 0;
+      bool abandoned_flag = true;
+
+      promise.OnAbandon([&](bool abandoned) {
+         ++calls;
+         abandoned_flag = abandoned;
+         (*reject)(std::make_exception_ptr(TestError{"cancelled"}));
+      });
+
+      promise.Cancel();
+
+      REQUIRE(calls == 1);
+      REQUIRE_FALSE(abandoned_flag);
+      REQUIRE(promise.Done());
+      REQUIRE(promise.Rejected());
+      RequireException<TestError>(promise.Exception());
+
+      // Dropping the now-completed handle does not invoke the handler again.
+      {
+         auto dropped = std::move(promise);
+      }
+
+      REQUIRE(calls == 1);
+      REQUIRE(capture.entries.empty());
+   });
+}
+
+TEST_CASE("OnAbandon handler exceptions are contained", "[Promise][Diagnostics]") {
+   RunWithTimeout(5s, [] {
+      LogCapture capture;
+
+      auto [promise, resolve, reject] = WPromise<void>::Create();
+      (void)resolve;
+
+      int calls = 0;
+      promise.OnAbandon([&](bool) {
+         ++calls;
+         // Complete the promise first: the handler must make sure the destructor's wait ends.
+         (*reject)(std::make_exception_ptr(TestError{"handler rejection"}));
+         throw TestError{"handler failure"};
+      });
+
+      REQUIRE_NOTHROW([&] {
+         auto dropped = std::move(promise);
+      }());
+
+      REQUIRE(calls == 1);
+      // The rejector was already used by the handler.
+      REQUIRE_FALSE((*reject)(std::make_exception_ptr(TestError{"ignored"})));
+      REQUIRE(capture.entries.empty());
+   });
+}

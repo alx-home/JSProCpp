@@ -215,33 +215,33 @@ TEST_CASE(
 }
 
 TEST_CASE(
-  "StatePromise tolerates concurrent waiter registration and transitions",
+  "StatePromise tolerates concurrent writers and waiter registration",
   "[Synchronization][StatePromise][Concurrent]"
 ) {
-   RunWithTimeout(5s, [] {
+   RunWithTimeout(15s, [] {
       StatePromise      state;
-      std::atomic<bool> writer_done{false};
-      constexpr int     kIterations = 1000;
+      std::atomic<bool> writers_done{false};
+      constexpr int     kIterations = 400;
+      constexpr int     kWriters    = 3;
       constexpr int     kReaders    = 4;
 
-      std::thread writer([&] {
-         for (int i = 0; i < kIterations; ++i) {
-            state.Ready();
-            state.Done();
-            state.Reset();
-         }
-
-         // Finish on a terminal transition so every outstanding snapshot resolves.
-         state.Ready();
-         state.Done();
-         writer_done.store(true, std::memory_order_release);
-      });
+      std::vector<std::thread> writers;
+      writers.reserve(kWriters);
+      for (int w = 0; w < kWriters; ++w) {
+         writers.emplace_back([&] {
+            for (int i = 0; i < kIterations; ++i) {
+               state.Ready();
+               state.Done();
+               state.Reset();
+            }
+         });
+      }
 
       std::vector<std::thread> readers;
       readers.reserve(kReaders);
       for (int r = 0; r < kReaders; ++r) {
          readers.emplace_back([&] {
-            while (!writer_done.load(std::memory_order_acquire)) {
+            while (!writers_done.load(std::memory_order_acquire)) {
                auto ready = state.WaitReady();
                auto done  = state.WaitDone();
                (void)state.IsDone();
@@ -253,7 +253,15 @@ TEST_CASE(
          });
       }
 
-      writer.join();
+      for (auto& writer : writers) {
+         writer.join();
+      }
+
+      // Finish on a terminal transition so every outstanding snapshot resolves.
+      writers_done.store(true, std::memory_order_release);
+      state.Ready();
+      state.Done();
+
       for (auto& reader : readers) {
          reader.join();
       }

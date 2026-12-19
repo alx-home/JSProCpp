@@ -230,3 +230,52 @@ SCENARIO(
       });
    }
 }
+
+TEST_CASE("Watcher observes the promise state without owning a handle", "[Promise][WPromise]") {
+   RunWithTimeout(5s, [] {
+      {
+         auto [promise, resolve, reject] = WPromise<void>::Create();
+         (void)reject;
+
+         auto watcher = promise.Watch();
+         REQUIRE(watcher.Valid());
+         REQUIRE_FALSE(watcher.Done());
+
+         std::atomic<bool> woke{false};
+         std::thread       waiter([watcher, &woke] {
+            watcher.WaitDone();
+            woke.store(true);
+         });
+
+         // Resolving the promise wakes a watcher waiting for completion.
+         REQUIRE((*resolve)());
+         waiter.join();
+         REQUIRE(woke.load());
+         REQUIRE(watcher.Done());
+      }
+
+      {
+         // A watcher does not count as an owning handle: dropping the only real handle wakes a
+         // watcher waiting for an awaiter (the un-awaited drop is deliberate here).
+         promise::SetLogHandler([](promise::LogLevel, std::string_view) {});
+         auto [promise, resolve, reject] = WPromise<void>::Create();
+         (void)reject;
+
+         auto watcher = promise.Watch();
+
+         std::atomic<bool> woke{false};
+         std::thread       waiter([watcher, &woke, resolve = std::move(resolve)]() mutable {
+            watcher.WaitAwaited(0);
+            woke.store(true);
+            (*resolve)();
+         });
+
+         // Reassigning releases the only handle: the watcher does not keep it alive, so the
+         // promise is abandoned and the waiter wakes and completes it.
+         promise = WPromise<void>::Resolve();
+         waiter.join();
+         REQUIRE(woke.load());
+         promise::SetLogHandler({});
+      }
+   });
+}

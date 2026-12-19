@@ -223,29 +223,55 @@ private:
    bool UnAwait(std::size_t id, UniqueLock lock);
 
    /**
-    * @brief Record that no external handle is left to await this promise.
+    * @brief Record that the last external handle is gone while this promise is still pending.
     *
-    * Wakes any thread parked in WaitAwaited() so helpers that wait for an awaiter (for example
-    * `Pool::Dispatch`) cannot block forever when the returned handle is dropped.
+    * Wakes any thread parked in WaitAwaited() so helpers that wait for an awaiter cannot block
+    * forever when the returned handle is dropped.
     *
     * Reports an error-level diagnostic through `promise::Log` when the promise had never been
-    * awaited, because that almost always means the caller dropped a handle it meant to keep, or
-    * forgot `Detach()` for a fire-and-forget chain. The default sink asserts on error-level
-    * messages.
+    * awaited and is not cancellation-aware, because that almost always means the caller dropped a
+    * handle it meant to keep, or forgot `Detach()` for a fire-and-forget chain. The default sink
+    * asserts on error-level messages.
+    *
+    * A registered abandon handler is invoked with `abandoned == true` before this returns. The
+    * handler must complete the promise (typically by rejecting it); the destructor waits for
+    * completion afterwards.
     */
    void Abandon() noexcept;
 
    /**
-    * @brief Install a handler invoked when a handle is dropped while this promise is pending.
+    * @brief Explicitly request cancellation of a pending promise.
     *
-    * The handler runs inside Abandon() before the destructor waits for completion, giving an
-    * operation (for example a queued mutex acquisition) the chance to cancel itself and complete
-    * the promise, typically by rejecting it. A promise with a handler is considered
-    * cancellation-aware, so dropping its handle does not emit the dropped-handle diagnostic.
-    *
-    * @param handler Callback to invoke on abandonment; an empty handler removes it.
+    * Invokes the registered abandon handler with `abandoned == false` if the promise is not done.
+    * Used by wrappers that forward cancellation from an outer promise to an inner operation. If
+    * the operation already completed, this is a no-op. Does not wait for completion.
     */
-   void SetAbandonHandler(std::move_only_function<void()> handler);
+   void RequestCancel() noexcept;
+
+   /**
+    * @brief Keep the promise state alive when its last handle is gone but awaiters remain.
+    *
+    * @return True when at least one awaiter is registered and the state was pinned; false when
+    *         there are no awaiters.
+    */
+   [[nodiscard]] bool RetainIfAwaited() noexcept;
+
+   /**
+    * @brief Install a handler invoked when the last handle is dropped or cancellation is requested.
+    *
+    * The handler receives `true` when the last owning handle was destroyed while the promise was
+    * still pending, and `false` when `WPromise::Cancel()` requested cancellation explicitly.
+    *
+    * Contract: the handler should cancel the underlying operation and make sure the promise
+    * completes (for example by rejecting it), because the dropping destructor waits for
+    * completion after the handler returns. It must not throw.
+    *
+    * A promise with a handler is considered cancellation-aware, so dropping its last handle does
+    * not emit the dropped-handle diagnostic.
+    *
+    * @param handler Callback to invoke on abandonment or cancellation; an empty handler removes it.
+    */
+   void SetAbandonHandler(std::move_only_function<void(bool)> handler);
 
    /**
     * @brief Get the number of awaiters currently waiting on this promise.
@@ -494,9 +520,9 @@ private:
    };
    using Awaiter = std::variant<std::coroutine_handle<>, AwaitFunction>;
 
-   std::unique_ptr<Function>       function_{nullptr};
-   std::vector<Awaiter>            awaiters_{};
-   std::move_only_function<void()> abandon_handler_{};
+   std::unique_ptr<Function>           function_{nullptr};
+   std::vector<Awaiter>                awaiters_{};
+   std::move_only_function<void(bool)> abandon_handler_{};
 
    friend Handle<T, WITH_RESOLVER>;
 

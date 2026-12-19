@@ -26,6 +26,7 @@ SOFTWARE.
 
 #include "Mutex.h"
 
+#include <shared_mutex>
 #include <stdexcept>
 #include <type_traits>
 

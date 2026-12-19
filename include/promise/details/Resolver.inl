@@ -71,7 +71,12 @@ Resolver<T>::Done() const {
    // holds the promise mutex, and from other threads through Resolve<T>::operator bool() without
    // needing a live promise. Locking here would deadlock the first case and assert/dangle in the
    // second.
-   return resolved_.load(std::memory_order_acquire);
+   //
+   // Default (sequentially consistent) ordering: Done() is a public query and does not know the
+   // caller's context, so it does not assume a weaker order. The publication of `resolved_` in
+   // Resolve()/Reject() is sequenced with the stored value/exception, so a caller that observes
+   // `true` here may safely inspect the result (the value/exception is immutable once set).
+   return resolved_.load();
 }
 
 /**
