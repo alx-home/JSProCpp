@@ -29,9 +29,10 @@ namespace promise {
 /** @brief Returns the ID of the thread associated with the message queue.
  *
  * @return The thread ID.
+ * @throws std::exception When the underlying pool cannot report its thread IDs.
  */
 std::thread::id
-MessageQueue::ThreadId() const {
+MessageQueue::ThreadId() const noexcept(false) {
    return Pool<1>::ThreadIds()[0];
 }
 

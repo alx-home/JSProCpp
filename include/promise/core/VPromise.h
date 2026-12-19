@@ -36,37 +36,37 @@ namespace promise {
 class VPromise {
 public:
    /** @brief Default constructor. */
-   VPromise() = default;
+   VPromise() noexcept = default;
 
    /** @brief Copy constructor. */
-   VPromise(VPromise const&) = default;
+   VPromise(VPromise const&) noexcept = default;
 
    /** @brief Move constructor. */
    VPromise(VPromise&&) noexcept = default;
 
    /** @brief Copy assignment. */
-   VPromise& operator=(VPromise const&) = default;
+   VPromise& operator=(VPromise const&) noexcept = default;
 
    /** @brief Move assignment. */
    VPromise& operator=(VPromise&&) noexcept = default;
 
    /** @brief Virtual destructor for type erasure. */
-   virtual ~VPromise() = default;
+   virtual ~VPromise() noexcept = default;
 
    /** @brief Type-erased awaitable interface for promises. */
    class Awaitable {
    public:
       /** @brief Default constructor. */
-      Awaitable() = default;
+      Awaitable() noexcept = default;
 
       /** @brief Virtual destructor for polymorphic awaitables. */
-      virtual ~Awaitable() = default;
+      virtual ~Awaitable() noexcept = default;
 
       /** @brief Copy constructor. */
-      Awaitable(Awaitable const&) = default;
+      Awaitable(Awaitable const&) noexcept = default;
 
       /** @brief Copy assignment. */
-      Awaitable& operator=(Awaitable const&) = default;
+      Awaitable& operator=(Awaitable const&) noexcept = default;
 
       /** @brief Move constructor. */
       Awaitable(Awaitable&&) noexcept = default;
@@ -78,29 +78,43 @@ public:
        * @brief Check if the await can complete synchronously.
        *
        * @return True if ready to resume.
+       *
+       * @throws std::exception Any exception propagated by the concrete awaitable (for example
+       *         std::bad_alloc when a lazily started coroutine cannot allocate its resolver).
        */
-      virtual bool await_ready() const = 0;
+      virtual bool await_ready() const noexcept(false) = 0;
       /**
        * @brief Resume the await.
+       *
+       * @throws std::exception Any exception propagated by the concrete awaitable, in particular
+       *         the stored rejection exception rethrown when the awaited promise was rejected.
        */
-      virtual void await_resume() const = 0;
+      virtual void await_resume() const noexcept(false) = 0;
       /**
        * @brief Suspend the coroutine and register continuation.
        *
        * @param h Awaiting coroutine handle.
+       *
+       * @throws std::exception Any exception propagated by the concrete awaitable (for example
+       *         std::bad_alloc while registering the continuation).
        */
-      virtual bool await_suspend(std::coroutine_handle<> h) const = 0;
+      virtual bool await_suspend(std::coroutine_handle<> h) const noexcept(false) = 0;
    };
 
    /**
     * @brief Detach the promise from this handle.
+    *
+    * @throws std::exception Any exception propagated by the concrete promise while normalizing
+    *         its state before detaching.
     */
-   virtual void VDetach() && = 0;
+   virtual void VDetach() && noexcept(false) = 0;
 
    /**
     * @brief Access a type-erased awaitable.
+    *
+    * @throws std::bad_alloc When the type-erased awaitable cannot be allocated.
     */
-   virtual Awaitable& VAwait() = 0;
+   virtual Awaitable& VAwait() noexcept(false) = 0;
 };
 
 /**

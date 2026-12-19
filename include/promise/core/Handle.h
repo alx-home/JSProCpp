@@ -48,7 +48,7 @@ namespace promise {
  */
 struct Function {
    /** @brief Virtual destructor for type erasure. */
-   virtual ~Function() = default;
+   virtual ~Function() noexcept = default;
 };
 
 /**
@@ -83,7 +83,7 @@ protected:
        * @param self Promise type context.
        */
       template <class SELF>
-      void return_void(this SELF&& self) {
+      void return_void(this SELF&& self) noexcept {
          (void)self;
          assert(!self.delayed_return_);
       }
@@ -96,10 +96,13 @@ protected:
        *
        * @param self Promise type context.
        * @param value Value to return.
+       *
+       * @throws std::bad_alloc When allocating the delayed return value fails.
+       * @throws std::exception Any exception thrown while constructing the stored value.
        */
       template <class FROM, class SELF>
          requires(std::is_convertible_v<FROM, T>)
-      void return_value(this SELF&& self, FROM&& value) {
+      void return_value(this SELF&& self, FROM&& value) noexcept(false) {
          assert(!self.delayed_return_);
          self.delayed_return_ = std::make_unique<T>(std::forward<FROM>(value));
       }
@@ -113,28 +116,30 @@ protected:
       Parent* parent_{};
 
    public:
-      PromiseType() = default;
+      PromiseType() noexcept = default;
 
-      PromiseType(PromiseType const&)               = delete;
-      PromiseType(PromiseType&&) noexcept           = delete;
-      PromiseType operator=(PromiseType const&)     = delete;
-      PromiseType operator=(PromiseType&&) noexcept = delete;
+      PromiseType(PromiseType const&) noexcept           = delete;
+      PromiseType(PromiseType&&) noexcept                = delete;
+      PromiseType operator=(PromiseType const&) noexcept = delete;
+      PromiseType operator=(PromiseType&&) noexcept      = delete;
 
-      ~PromiseType() = default;
+      ~PromiseType() noexcept = default;
 
       /**
        * @brief Get the return object for this promise.
        *
-       * @return Promise details reference.
+       * @return Promise handle for the coroutine.
+       *
+       * @throws std::bad_alloc When allocating the promise state or handle fails.
        */
-      details::WPromise<T> get_return_object();
+      details::WPromise<T> get_return_object() noexcept(false);
 
       /**
        * @brief Get the parent promise details.
        *
        * @return Parent promise details pointer.
        */
-      Parent* GetParent() const;
+      Parent* GetParent() const noexcept;
 
       struct InitSuspend {
          /** @brief Parent promise reference. */
@@ -168,7 +173,7 @@ protected:
        *
        * @return Awaitable initial suspend object.
        */
-      InitSuspend initial_suspend();
+      InitSuspend initial_suspend() noexcept;
 
       /**
        * @brief Final suspend hook.
@@ -180,15 +185,21 @@ protected:
       /**
        * @brief Handle an unhandled exception in the coroutine.
        */
-      void unhandled_exception();
+      void unhandled_exception() noexcept;
 
+      /**
+       * @brief Await a promise-producing callable by turning it into a promise handle.
+       *
+       * @throws std::bad_alloc When creating the promise fails.
+       * @throws std::exception Any exception thrown by the callable or its arguments.
+       */
       template <class FUN>
          requires(IS_PROMISE_FUNCTION<FUN>)
-      details::WPromise<return_t<return_t<FUN>>> await_transform(FUN&& fun);
+      details::WPromise<return_t<return_t<FUN>>> await_transform(FUN&& fun) noexcept(false);
 
       template <class FUN>
          requires(!IS_PROMISE_FUNCTION<FUN>)
-      FUN&& await_transform(FUN&& fun);
+      FUN&& await_transform(FUN&& fun) noexcept;
 
       /** @brief Grants the Promise type access to PromiseType's private members. */
       friend Promise;
@@ -211,7 +222,7 @@ protected:
     *
     * @param handle Coroutine handle to manage.
     */
-   explicit Handle(handle_type handle);
+   explicit Handle(handle_type handle) noexcept;
 
 protected:
    /**
@@ -235,7 +246,7 @@ public:
     * @return True if resolved.
     */
    template <class SELF>
-   [[nodiscard]] bool IsResolved(this SELF&& self, Lock lock);
+   [[nodiscard]] bool IsResolved(this SELF&& self, Lock lock) noexcept;
 
    /**
     * @brief Check if done using an existing lock.
@@ -245,20 +256,28 @@ public:
     * @return True if resolved or rejected.
     */
    template <class SELF>
-   [[nodiscard]] bool IsDone(this SELF&& self, Lock lock);
+   [[nodiscard]] bool IsDone(this SELF&& self, Lock lock) noexcept;
 
    /**
     * @brief Wait for the promise to be resolved or rejected.
     */
-   void WaitDone();
+   /**
+    * @throws std::system_error When locking the promise mutex fails.
+    */
+   void WaitDone() noexcept(false);
 
    /**
     * @brief Wait for the promise to be awaited.
     *
     * @param current_count Optional current use count to wait from a specific point.
+    *
+    * @throws std::system_error When locking or waiting on the promise condition variable fails.
     */
    template <class SELF>
-   void WaitAwaited(this SELF const& self, std::optional<std::size_t> current_count = std::nullopt);
+   void WaitAwaited(
+     this SELF const&           self,
+     std::optional<std::size_t> current_count = std::nullopt
+   ) noexcept(false);
 
    /**
     * @brief Check if rejected using an existing lock.
@@ -268,7 +287,7 @@ public:
     * @return True if rejected.
     */
    template <class SELF>
-   [[nodiscard]] bool IsRejected(this SELF&& self, Lock);
+   [[nodiscard]] bool IsRejected(this SELF&& self, Lock) noexcept;
 
    /**
     * @brief Check if rejected using an existing lock.
@@ -276,25 +295,32 @@ public:
     * @param lock Active lock for thread-safe access.
     *
     * @return True if rejected.
+    *
+    * @throws std::system_error When locking the promise mutex fails.
     */
    template <class SELF>
-   [[nodiscard]] bool IsRejected(this SELF&& self);
+   [[nodiscard]] bool IsRejected(this SELF&& self) noexcept(false);
 
    /**
     * @brief Check if done.
     *
     * @return True if resolved or rejected.
+    *
+    * @throws std::system_error When locking the promise mutex fails.
     */
    template <class SELF>
-   [[nodiscard]] bool IsDone(this SELF&& self);
+   [[nodiscard]] bool IsDone(this SELF&& self) noexcept(false);
 
    /**
     * @brief Resume awaiters once resolved.
     *
     * @param lock Active lock for thread-safe access.
+    *
+    * @throws std::exception Any exception propagated by a resumed coroutine or registered awaiter
+    *         callback.
     */
    template <class SELF>
-   void OnResolved(this SELF&& self, std::unique_lock<std::shared_mutex>& lock);
+   void OnResolved(this SELF&& self, std::unique_lock<std::shared_mutex>& lock) noexcept(false);
 
    /**
     * @brief Detach the promise details from this handle.
@@ -306,10 +332,13 @@ public:
     * @param self Shared ownership of the promise details.
     *
     * @return Reference to promise details.
+    *
+    * @throws std::system_error When locking or waiting on the promise state fails. Exceptions
+    *         thrown by an abandon/cancellation handler are swallowed internally.
     */
    details::Promise<T, WITH_RESOLVER>& Detach(
      std::shared_ptr<details::Promise<T, WITH_RESOLVER>>&& self
-   ) &&;
+   ) && noexcept(false);
 
    /**
     * @brief Whether this promise was detached as fire-and-forget.
@@ -319,22 +348,22 @@ public:
    [[nodiscard]] bool IsDetached() noexcept;
 
    /** @brief Type-erased detach hook used by VPromise. */
-   void VDetach() && override;
+   void VDetach() && noexcept override;
 
    /** @brief Destroy the handle and release coroutine state. */
-   ~Handle();
+   ~Handle() noexcept;
 
    /** @brief Non-movable handle type. */
    Handle(Handle&& rhs) noexcept = delete;
 
    /** @brief Non-copyable handle type. */
-   Handle(Handle const& rhs) = delete;
+   Handle(Handle const& rhs) noexcept = delete;
 
    /** @brief Non-movable handle type. */
    Handle& operator=(Handle&& rhs) noexcept = delete;
 
    /** @brief Non-copyable handle type. */
-   Handle& operator=(Handle const& rhs) = delete;
+   Handle& operator=(Handle const& rhs) noexcept = delete;
 
    /**
     * @brief Check if the coroutine handle is cleared.
@@ -343,7 +372,7 @@ public:
     *
     * @return True if the coroutine is complete.
     */
-   [[nodiscard]] bool Done(Lock lock) const;
+   [[nodiscard]] bool Done(Lock lock) const noexcept;
 
    /**
     * @brief Record that a new owning promise handle refers to this state.

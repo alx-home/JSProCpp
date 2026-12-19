@@ -83,45 +83,54 @@ public:
      variant<std::weak_ptr<details::Promise<T, true>>, std::weak_ptr<details::Promise<T, false>>>;
 
 private:
-   Resolver() = default;
+   Resolver() noexcept = default;
 
 public:
    /** @brief Virtual destructor for shared resolver state. */
-   virtual ~Resolver() = default;
+   virtual ~Resolver() noexcept = default;
 
    /**
     * @brief Create resolver state and its public resolve/reject handles.
     *
     * @return Tuple of resolver state, resolve handle, and reject handle.
+    *
+    * @throws std::bad_alloc When the resolver state or its handles cannot be allocated.
     */
    static constexpr std::
      tuple<std::shared_ptr<Resolver<T>>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
-     Create();
+     Create() noexcept(false);
 
    /**
     * @brief Check if the resolver is already resolved.
     * @return True if already resolved, false otherwise.
     */
-   [[nodiscard]] bool Done() const;
+   [[nodiscard]] bool Done() const noexcept;
 
    /**
     * @brief Resolve the promise with a value.
     * @param value Value to resolve with.
     * @return True if this call resolved the promise, false if it was already
     * resolved.
+    *
+    * @throws std::exception Any exception thrown while constructing/storing the value, while
+    *         locking the promise state (std::system_error), or propagated by resumed continuations
+    *         (including std::bad_alloc).
     */
    template <class TT>
       requires(!std::is_void_v<T> && std::is_convertible_v<TT, T>)
-   bool Resolve(TT&& value);
+   bool Resolve(TT&& value) noexcept(false);
 
    /**
     * @brief Resolve the promise with a value.
     * @return True if this call resolved the promise, false if it was already
     * resolved.
+    *
+    * @throws std::exception Any exception propagated by resumed continuations or std::system_error
+    *         when locking the promise state fails.
     */
    template <class...>
       requires(std::is_void_v<T>)
-   bool Resolve();
+   bool Resolve() noexcept(false);
 
    /**
     * @brief Reject the promise with an exception and a shared resolved flag.
@@ -129,17 +138,23 @@ public:
     * @param resolved Shared resolved flag.
     * @return True if this call rejected the promise, false if it was already
     * rejected.
+    *
+    * @throws std::exception Any exception thrown by the EXCEPTION constructor or propagated by
+    *         resumed continuations; std::bad_alloc when capturing the exception fails.
     */
    template <class EXCEPTION, class... ARGS>
-   bool Reject(ARGS&&... args);
+   bool Reject(ARGS&&... args) noexcept(false);
 
    /**
     * @brief Reject the promise with an exception and a shared resolved flag.
     * @param exception Exception to store.
     * @return True if this call rejected the promise, false if it was already
     * rejected.
+    *
+    * @throws std::exception Any exception propagated by resumed continuations; std::system_error
+    *         when locking the promise state fails.
     */
-   bool Reject(std::exception_ptr exception);
+   bool Reject(std::exception_ptr exception) noexcept(false);
 
 private:
    Promise            promise_{std::weak_ptr<details::Promise<T, false>>{}};

@@ -64,5 +64,8 @@ template <class T = void>
 using Resolve = promise::Resolve<T>;
 /**
  * @brief Public reject handle alias.
+ *
+ * @throws std::bad_alloc When allocating promises or results fails.
+ * @throws std::exception Any exception propagated by the awaited promises or their callbacks.
  */
 using Reject = promise::Reject;

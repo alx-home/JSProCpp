@@ -53,41 +53,49 @@ public:
     * is destroyed, ensuring that any waiting coroutines are awakened.
     */
    struct End : std::runtime_error {
-      /** @brief Construct the terminal End exception. */
-      End()
+      /**
+       * @brief Construct the terminal End exception.
+       *
+       * @throws std::bad_alloc When allocating the exception message fails.
+       */
+      End() noexcept(false)
          : std::runtime_error("Promise ended") {}
    };
 
    /**
     * @brief Constructs a new CVPromise with a fresh wait state.
+    * @throws std::bad_alloc When allocating the promise state or handles fails.
     */
-   CVPromise();
+   CVPromise() noexcept(false);
 
-   CVPromise(CVPromise const&)                = delete;
-   CVPromise(CVPromise&&) noexcept            = delete;
-   CVPromise& operator=(CVPromise const&)     = delete;
-   CVPromise& operator=(CVPromise&&) noexcept = delete;
+   CVPromise(CVPromise const&) noexcept            = delete;
+   CVPromise(CVPromise&&) noexcept                 = delete;
+   CVPromise& operator=(CVPromise const&) noexcept = delete;
+   CVPromise& operator=(CVPromise&&) noexcept      = delete;
 
    /**
     * @brief Destroys the condition-variable promise.
     *
     * The destructor rejects the underlying promise with @ref End to wake any
     * pending waiters and prevent coroutines from blocking indefinitely.
+    * @throws std::bad_alloc When allocating the End exception used to reject pending waiters fails.
     */
-   virtual ~CVPromise();
+   virtual ~CVPromise() noexcept(false);
 
    /**
     * @brief Converts the CVPromise to a Promise<void> for co_await.
+    * @throws std::system_error When locking the CVPromise mutex fails.
     */
-   [[nodiscard]] operator Promise<void>() const;
+   [[nodiscard]] operator Promise<void>() const noexcept(false);
 
    /**
     * @brief Gets a Promise<void> that resolves when the CVPromise is resolved or rejected.
     *
     * @return A Promise<void> that resolves when Notify() is called or rejects if
     *          @ref Reject() or the destructor is called.
+    * @throws std::system_error When locking the CVPromise mutex fails.
     */
-   [[nodiscard]] Promise<void> Wait() const;
+   [[nodiscard]] Promise<void> Wait() const noexcept(false);
 
    /**
     * @brief Gets a Promise<void> that resolves when the CVPromise is resolved or rejected.
@@ -101,27 +109,34 @@ public:
     *       lock reacquisition is queued. Dropping its last handle while it is still waiting for
     *       Notify() blocks in the destructor until the CVPromise completes (Notify(), rejection
     *       or destruction), exactly like dropping a pending `Wait()` promise.
+    * @throws std::system_error When locking the CVPromise mutex fails.
+    * @throws std::exception Any exception propagated while preparing the lock reacquisition.
     */
-   [[nodiscard]] Promise<void> Wait(promise::LockGuard& lock) const;
+   [[nodiscard]] Promise<void> Wait(promise::LockGuard& lock) const noexcept(false);
 
    /**
     * @brief Gets the underlying Promise<void> for direct inspection or co_await.
+    * @throws std::system_error When locking the CVPromise mutex fails.
     */
-   [[nodiscard]] Promise<void> operator*() const;
+   [[nodiscard]] Promise<void> operator*() const noexcept(false);
 
    /**
     * @brief Checks if the promise has been resolved (signaled).
+    * @throws std::system_error When locking the CVPromise mutex fails.
     */
-   bool Resolved() const;
+   bool Resolved() const noexcept(false);
    /**
     * @brief Checks if the promise has been rejected (rejected, or destroyed).
+    * @throws std::system_error When locking the CVPromise mutex fails.
     */
-   bool Rejected() const;
+   bool Rejected() const noexcept(false);
 
    /**
     * @brief Notifies all current waiters (one-shot signal).
+    * @throws std::bad_alloc When allocating the next wait-cycle promises fails.
+    * @throws std::exception Any exception propagated while resolving the previous waiters.
     */
-   void Notify();
+   void Notify() noexcept(false);
 
    /** @brief Rejects the promise with a specific exception, rejecting it if it hasn't been resolved
     * or rejected.
@@ -129,10 +144,15 @@ public:
     * @tparam EXCEPTION The type of exception to reject the promise with.
     * @tparam ARGS The types of arguments to construct the exception with.
     * @param args The arguments to construct the exception with.
+    *
+    * @throws std::bad_alloc When constructing the exception or allocating the next wait-cycle
+    *         promises fails.
+    * @throws std::exception Any exception thrown by the EXCEPTION constructor or propagated by
+    *         resumed continuations.
     */
    template <class EXCEPTION, class... ARGS>
       requires(std::is_constructible_v<EXCEPTION, ARGS && ...>)
-   void Reject(ARGS&&... args) {
+   void Reject(ARGS&&... args) noexcept(false) {
       auto const [reject, old_promise] = [this] {
          auto [new_promise, new_resolve, new_reject] = Promise<void>::Create();
 
@@ -164,7 +184,7 @@ private:
        Promise<void>,
        std::shared_ptr<promise::Resolve<void>>,
        std::shared_ptr<promise::Reject>>&& cv
-   );
+   ) noexcept;
 
    mutable std::shared_mutex               mutex_;
    Promise<void>                           promise_;

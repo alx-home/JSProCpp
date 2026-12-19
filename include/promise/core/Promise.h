@@ -102,8 +102,10 @@ private:
     * @brief Constructor for the Promise class.
     *
     * @param handle Coroutine handle to manage.
+    *
+    * @throws std::bad_alloc When memory-tracking registration fails (JSPROCPP_MEMCHECK builds).
     */
-   explicit Promise(handle_type handle);
+   explicit Promise(handle_type handle) noexcept(false);
 
 public:
    /**
@@ -112,7 +114,7 @@ public:
     * Ensures that the coroutine handle is properly cleaned up and that any unresolved promises are
     * detected in debug mode.
     */
-   ~Promise() override;
+   ~Promise() noexcept override;
 
    /** @brief Non-movable promise details type. */
    Promise(Promise&& rhs) noexcept = delete;
@@ -121,25 +123,30 @@ public:
    Promise& operator=(Promise&& rhs) noexcept = delete;
 
    /** @brief Non-copyable promise details type. */
-   Promise(Promise const&) = delete;
+   Promise(Promise const&) noexcept = delete;
 
    /** @brief Non-copyable promise details type. */
-   Promise& operator=(Promise const&) = delete;
+   Promise& operator=(Promise const&) noexcept = delete;
 
 private:
    /**
     * @brief Check if the promise can resume immediately.
     *
     * @return True if ready to resume.
+    *
+    * @throws std::system_error When locking the promise mutex fails.
     */
-   bool await_ready();
+   bool await_ready() noexcept(false);
 
    /**
     * @brief Suspend the coroutine and register continuation.
     *
     * @param h Awaiting coroutine handle.
+    *
+    * @throws std::system_error When locking the promise mutex fails.
+    * @throws std::bad_alloc When registering the continuation fails.
     */
-   bool await_suspend(std::coroutine_handle<> h);
+   bool await_suspend(std::coroutine_handle<> h) noexcept(false);
 
    /**
     * @brief Resume the await and return the resolved value or throw.
@@ -163,27 +170,34 @@ private:
 
    /**
     * @brief Start a resolver-less promise.
+    *
+    * @throws std::exception Any exception propagated while resuming the coroutine.
     */
    template <class...>
       requires(!WITH_RESOLVER)
-   void operator()();
+   void operator()() noexcept(false);
 
    /**
     * @brief Start a resolver-style promise with a resolver.
     *
     * @param resolver Resolver to drive the promise.
+    *
+    * @throws std::exception Any exception propagated while resuming the coroutine or while
+    *         attaching the resolver.
     */
    template <class...>
       requires(WITH_RESOLVER)
-   void operator()(std::unique_ptr<Resolver<T>>&& resolver);
+   void operator()(std::unique_ptr<Resolver<T>>&& resolver) noexcept(false);
 
    /**
     * @brief Get a type-erased awaitable wrapper.
     *
     * @return Reference to a heap-allocated awaitable wrapper.
     * @warning The wrapper is deleted in await_resume.
+    *
+    * @throws std::bad_alloc When the awaitable wrapper cannot be allocated.
     */
-   VPromise::Awaitable& VAwait() final;
+   VPromise::Awaitable& VAwait() noexcept(false) final;
 
    /**
     * @brief Get the stored exception using an existing lock.
@@ -192,15 +206,17 @@ private:
     *
     * @return Stored exception pointer.
     */
-   [[nodiscard]] std::exception_ptr const& GetException(Lock lock) const;
+   [[nodiscard]] std::exception_ptr const& GetException(Lock lock) const noexcept;
 
    /**
     * @brief Register an awaiting coroutine.
     *
     * @param h Awaiting coroutine handle.
     * @param lock Active lock for thread-safe access.
+    *
+    * @throws std::bad_alloc When storing the awaiter fails.
     */
-   void Await(std::coroutine_handle<> h, UniqueLock lock);
+   void Await(std::coroutine_handle<> h, UniqueLock lock) noexcept(false);
 
    /**
     * @brief Register an awaiting function.
@@ -209,8 +225,11 @@ private:
     * @param lock Active lock for thread-safe access.
     *
     * @return ID of the registered function.
+    *
+    * @throws std::bad_alloc When storing the awaiter fails.
+    * @throws std::exception When moving the awaiter function fails.
     */
-   std::size_t Await(std::move_only_function<void()> fun, UniqueLock lock);
+   std::size_t Await(std::move_only_function<void()> fun, UniqueLock lock) noexcept(false);
 
    /**
     * @brief Unregister an awaiting function.
@@ -219,8 +238,10 @@ private:
     * @param lock Active lock for thread-safe access.
     *
     * @return True if the function was unregistered.
+    *
+    * @throws std::exception When moving the remaining awaiter entries fails while erasing.
     */
-   bool UnAwait(std::size_t id, UniqueLock lock);
+   bool UnAwait(std::size_t id, UniqueLock lock) noexcept(false);
 
    /**
     * @brief Record that the last external handle is gone while this promise is still pending.
@@ -272,15 +293,19 @@ private:
     * not emit the dropped-handle diagnostic.
     *
     * @param handler Callback to invoke on abandonment or cancellation; an empty handler removes it.
+    *
+    * @throws std::system_error When locking the promise mutex fails.
     */
-   void SetAbandonHandler(std::move_only_function<void(bool)> handler);
+   void SetAbandonHandler(std::move_only_function<void(bool)> handler) noexcept(false);
 
    /**
     * @brief Get the number of awaiters currently waiting on this promise.
     *
     * @return Number of awaiters.
+    *
+    * @throws std::system_error When locking the promise mutex fails.
     */
-   [[nodiscard]] std::size_t Awaiters() const;
+   [[nodiscard]] std::size_t Awaiters() const noexcept(false);
 
    /**
     * @brief Get the total number of awaiter registrations on this promise.
@@ -299,9 +324,12 @@ private:
     * @param args Arguments forwarded to the continuation.
     *
     * @return Chained promise.
+    * @throws std::bad_alloc When allocating the chained promise or its state fails.
+    * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+    * propagated from the stored rejection.
     */
    template <class FUN, class... ARGS>
-   [[nodiscard]] constexpr ThenReturn<FUN> Then(FUN&& func, ARGS&&... args) &;
+   [[nodiscard]] constexpr ThenReturn<FUN> Then(FUN&& func, ARGS&&... args) & noexcept(false);
 
    /**
     * @brief Chain a continuation on an rvalue promise handle.
@@ -314,10 +342,13 @@ private:
     * @param args Arguments forwarded to the continuation.
     *
     * @return Chained promise.
+    * @throws std::bad_alloc When allocating the chained promise or its state fails.
+    * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+    * propagated from the stored rejection.
     */
    template <class FUN, class... ARGS>
    [[nodiscard]] constexpr ThenReturn<FUN>
-   Then(std::shared_ptr<Promise>&& self, FUN&& func, ARGS&&... args) &&;
+   Then(std::shared_ptr<Promise>&& self, FUN&& func, ARGS&&... args) && noexcept(false);
 
    /**
     * @brief Chain a continuation to run on rejection.
@@ -329,9 +360,12 @@ private:
     * @param args Arguments forwarded to the continuation.
     *
     * @return Chained promise.
+    * @throws std::bad_alloc When allocating the chained promise or its state fails.
+    * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+    * propagated from the stored rejection.
     */
    template <class FUN, class... ARGS>
-   [[nodiscard]] constexpr CatchReturn<T, FUN> Catch(FUN&& func, ARGS&&... args) &;
+   [[nodiscard]] constexpr CatchReturn<T, FUN> Catch(FUN&& func, ARGS&&... args) & noexcept(false);
 
    /**
     * @brief Chain a rejection continuation on an rvalue promise handle.
@@ -344,10 +378,13 @@ private:
     * @param args Arguments forwarded to the continuation.
     *
     * @return Chained promise.
+    * @throws std::bad_alloc When allocating the chained promise or its state fails.
+    * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+    * propagated from the stored rejection.
     */
    template <class FUN, class... ARGS>
    [[nodiscard]] constexpr CatchReturn<T, FUN>
-   Catch(std::shared_ptr<Promise>&& self, FUN&& func, ARGS&&... args) &&;
+   Catch(std::shared_ptr<Promise>&& self, FUN&& func, ARGS&&... args) && noexcept(false);
 
    /**
     * @brief Chain a continuation that runs regardless of outcome.
@@ -358,9 +395,12 @@ private:
     * @param func Continuation to invoke after resolve or reject.
     *
     * @return Chained promise.
+    * @throws std::bad_alloc When allocating the chained promise or its state fails.
+    * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+    * propagated from the stored rejection.
     */
    template <class FUN, class... ARGS>
-   [[nodiscard]] constexpr FinallyReturn<T> Finally(FUN&& func) &;
+   [[nodiscard]] constexpr FinallyReturn<T> Finally(FUN&& func) & noexcept(false);
 
    /**
     * @brief Chain a finally continuation on an rvalue promise handle.
@@ -371,9 +411,13 @@ private:
     * @param func Continuation to invoke after resolve or reject.
     *
     * @return Chained promise.
+    * @throws std::bad_alloc When allocating the chained promise or its state fails.
+    * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+    * propagated from the stored rejection.
     */
    template <class FUN>
-   [[nodiscard]] constexpr FinallyReturn<T> Finally(std::shared_ptr<Promise>&& self, FUN&& func) &&;
+   [[nodiscard]] constexpr FinallyReturn<T>
+   Finally(std::shared_ptr<Promise>&& self, FUN&& func) && noexcept(false);
 
    /**
     * @brief Chain a race continuation on an rvalue promise handle.
@@ -385,13 +429,16 @@ private:
     * @param reject Rejecter for the race promise.
     *
     * @return Chained promise.
+    * @throws std::bad_alloc When registering the race continuation fails.
+    * @throws std::exception Any exception thrown while registering or invoking the race
+    * continuation.
     */
    template <class T2>
    [[nodiscard]] constexpr WPromise<T2> Race(
      WPromise<T2>&&                      race_promise,
      std::shared_ptr<Resolve<T2>> const& resolve,
      std::shared_ptr<Reject> const&      reject
-   ) &;
+   ) & noexcept(false);
 
    /**
     * @brief Chain a race continuation on an rvalue promise handle.
@@ -404,6 +451,9 @@ private:
     * @param reject Rejecter for the race promise.
     *
     * @return Chained promise.
+    * @throws std::bad_alloc When registering the race continuation fails.
+    * @throws std::exception Any exception thrown while registering or invoking the race
+    * continuation.
     */
    template <class T2>
    [[nodiscard]] constexpr WPromise<T2> Race(
@@ -411,7 +461,7 @@ private:
      WPromise<T2>&&                      race_promise,
      std::shared_ptr<Resolve<T2>> const& resolve,
      std::shared_ptr<Reject> const&      reject
-   ) &&;
+   ) && noexcept(false);
 
 public:
    /**
@@ -422,10 +472,11 @@ public:
     * @param args Constructor args for the resolved value (if any).
     *
     * @return Resolved promise.
+    * @throws std::bad_alloc When allocating the promise state or handles fails.
     */
    static constexpr std::
      tuple<details::WPromise<T>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
-     Create();
+     Create() noexcept(false);
 
    /**
     * @brief Create a resolved promise without starting a coroutine.
@@ -435,9 +486,15 @@ public:
     * @param args Constructor args for the resolved value (if any).
     *
     * @return Resolved promise.
+    * @throws std::bad_alloc When allocating the promise state or handles fails.
+    * @throws std::exception Any exception thrown while constructing the resolved value or while
+    * running resolution callbacks.
+    * @throws std::bad_alloc When allocating the promise state or handles fails.
+    * @throws std::exception Any exception thrown while constructing the resolved value or while
+    * running resolution callbacks.
     */
    template <class... ARGS>
-   static constexpr WPromise<T> Resolve(ARGS&&... args);
+   static constexpr WPromise<T> Resolve(ARGS&&... args) noexcept(false);
 
    /**
     * @brief Create a rejected promise without starting a coroutine.
@@ -447,9 +504,15 @@ public:
     * @param args Constructor args for the rejection value (if any).
     *
     * @return Rejected promise.
+    * @throws std::bad_alloc When allocating the promise state, exception, or handles fails.
+    * @throws std::exception Any exception thrown while constructing the rejection exception or
+    * while running rejection callbacks.
+    * @throws std::bad_alloc When allocating the promise state, exception, or handles fails.
+    * @throws std::exception Any exception thrown while constructing the rejection exception or
+    * while running rejection callbacks.
     */
    template <class... ARGS>
-   static constexpr WPromise<T> Reject(ARGS&&... args);
+   static constexpr WPromise<T> Reject(ARGS&&... args) noexcept(false);
 
    /**
     * @brief Create a rejected promise without starting a coroutine.
@@ -460,9 +523,12 @@ public:
     * @param args Constructor args for the rejection value (if any).
     *
     * @return Rejected promise.
+    * @throws std::bad_alloc When allocating the promise state, exception, or handles fails.
+    * @throws std::exception Any exception thrown while constructing the rejection exception or
+    * running rejection callbacks.
     */
    template <class EXCEPTION, class... ARGS>
-   static constexpr WPromise<T> Reject(ARGS&&... args);
+   static constexpr WPromise<T> Reject(ARGS&&... args) noexcept(false);
 
    /**
     * @brief Create a promise from a callable and optional resolver.
@@ -476,6 +542,8 @@ public:
     * @param args Arguments forwarded to the callable.
     *
     * @return Promise or tuple when RPROMISE is true.
+    * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+    * @throws std::exception Any exception thrown by the callable or its arguments.
     */
    template <bool RPROMISE, class FUN, class... ARGS>
 #if defined(__clang__)
@@ -487,7 +555,7 @@ public:
        details::WPromise<T>,
        std::shared_ptr<promise::Resolve<T>>,
        std::shared_ptr<promise::Reject>>,
-     details::WPromise<T>> Create(FUN&& func, ARGS&&... args);
+     details::WPromise<T>> Create(FUN&& func, ARGS&&... args) noexcept(false);
 
    /**
     * @brief Check whether this state is an unstarted coroutine object.
@@ -505,16 +573,23 @@ public:
     *
     * Used when a coroutine object obtained by calling a coroutine function directly is awaited:
     * no factory attached a resolver yet, so one is created here before resuming.
+    * @throws std::bad_alloc When allocating the resolver for a directly called coroutine fails.
+    * @throws std::exception Any exception propagated while resuming the coroutine.
     */
-   void EnsureStarted();
+   void EnsureStarted() noexcept(false);
 
    /**
     * @brief Attach a resolver and the owning callable to an unstarted coroutine then resume it.
     *
     * @param resolver Resolver driving the promise.
     * @param function Callable owning the coroutine frame.
+    * @throws std::bad_alloc When attaching the resolver fails.
+    * @throws std::exception Any exception propagated while resuming the coroutine.
     */
-   void AttachAndStart(std::shared_ptr<Resolver<T>> resolver, std::unique_ptr<Function> function);
+   void AttachAndStart(
+     std::shared_ptr<Resolver<T>> resolver,
+     std::unique_ptr<Function>    function
+   ) noexcept(false);
 
 private:
    /**
@@ -529,6 +604,8 @@ private:
     * @param args Arguments forwarded to the callable.
     *
     * @return Promise or tuple when RPROMISE is true.
+    * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+    * @throws std::exception Any exception thrown by the callable or its arguments.
     */
    template <bool RPROMISE, class FUN, class... ARGS>
 #if defined(__clang__)
@@ -540,7 +617,7 @@ private:
        details::WPromise<T>,
        std::shared_ptr<promise::Resolve<T>>,
        std::shared_ptr<promise::Reject>>,
-     details::WPromise<T>> CreateImpl(FUN&& func, ARGS&&... args);
+     details::WPromise<T>> CreateImpl(FUN&& func, ARGS&&... args) noexcept(false);
 
    std::atomic<std::size_t> use_count_{0};
    struct AwaitFunction {

@@ -43,10 +43,14 @@ class Handle;
 template <class T>
 class ValuePromise;
 
+/**
+ * @brief Create resolver state and its public resolve/reject handles.
+ * @throws std::bad_alloc When the resolver state or its handles cannot be allocated.
+ */
 template <class T>
 constexpr std::
   tuple<std::shared_ptr<Resolver<T>>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
-  Resolver<T>::Create() {
+  Resolver<T>::Create() noexcept(false) {
    struct MakeSharedEnabler : public Resolver<T> {
    public:
       using Resolver<T>::Resolver;
@@ -66,7 +70,7 @@ constexpr std::
  */
 template <class T>
 [[nodiscard]] bool
-Resolver<T>::Done() const {
+Resolver<T>::Done() const noexcept {
    // Lock-free on purpose: Done() is called from inside Resolve()/Reject() while that call already
    // holds the promise mutex, and from other threads through Resolve<T>::operator bool() without
    // needing a live promise. Locking here would deadlock the first case and assert/dangle in the
@@ -83,12 +87,15 @@ Resolver<T>::Done() const {
  * @brief Resolve the promise with a value.
  * @param value Value to resolve with.
  * @return True if this call resolved the promise, false if it was already resolved.
+ * @throws std::exception Any exception thrown while constructing/storing the value, while locking
+ * the promise state (std::system_error), or propagated by resumed continuations (including
+ * std::bad_alloc).
  */
 template <class T>
 template <class TT>
    requires(!std::is_void_v<T> && std::is_convertible_v<TT, T>)
 bool
-Resolver<T>::Resolve(TT&& value) {
+Resolver<T>::Resolve(TT&& value) noexcept(false) {
    return std::visit(
      [&](auto&& promise_) {
         if (resolving_.exchange(true)) {
@@ -129,12 +136,14 @@ Resolver<T>::Resolve(TT&& value) {
 /**
  * @brief Resolve the promise with a value.
  * @return True if this call resolved the promise, false if it was already resolved.
+ * @throws std::exception Any exception propagated by resumed continuations or std::system_error
+ * when locking the promise state fails.
  */
 template <class T>
 template <class...>
    requires(std::is_void_v<T>)
 bool
-Resolver<T>::Resolve() {
+Resolver<T>::Resolve() noexcept(false) {
    return std::visit(
      [&](auto&& promise_) {
         if (resolving_.exchange(true)) {
@@ -167,11 +176,13 @@ Resolver<T>::Resolve() {
  * @param exception Exception to store.
  * @param resolved Shared resolved flag.
  * @return True if this call rejected the promise, false if it was already rejected.
+ * @throws std::exception Any exception thrown by the EXCEPTION constructor or propagated by resumed
+ * continuations; std::bad_alloc when capturing the exception fails.
  */
 template <class T>
 template <class EXCEPTION, class... ARGS>
 bool
-Resolver<T>::Reject(ARGS&&... args) {
+Resolver<T>::Reject(ARGS&&... args) noexcept(false) {
    return Reject(std::make_exception_ptr(EXCEPTION(std::forward<ARGS>(args)...)));
 }
 
@@ -179,10 +190,12 @@ Resolver<T>::Reject(ARGS&&... args) {
  * @brief Reject the promise with an exception and a shared resolved flag.
  * @param exception Exception to store.
  * @return True if this call rejected the promise, false if it was already rejected.
+ * @throws std::exception Any exception propagated by resumed continuations; std::system_error when
+ * locking the promise state fails.
  */
 template <class T>
 bool
-Resolver<T>::Reject(std::exception_ptr exception) {
+Resolver<T>::Reject(std::exception_ptr exception) noexcept(false) {
    return std::visit(
      [&](auto&& promise_) {
         if (resolving_.exchange(true)) {

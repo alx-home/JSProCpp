@@ -28,8 +28,11 @@ SOFTWARE.
 
 #include <cassert>
 
-/** @brief Constructs a new CVPromise with a fresh promise state. */
-CVPromise::CVPromise()
+/**
+ * @brief Constructs a new CVPromise with a fresh promise state.
+ * @throws std::bad_alloc When allocating the promise state or handles fails.
+ */
+CVPromise::CVPromise() noexcept(false)
    : CVPromise([] {
       auto [promise, resolve, reject] = Promise<void>::Create();
       return std::make_tuple(std::move(promise), resolve, reject);
@@ -44,7 +47,7 @@ CVPromise::CVPromise(
     Promise<void>,
     std::shared_ptr<promise::Resolve<void>>,
     std::shared_ptr<promise::Reject>>&& cv
-)
+) noexcept
    : promise_(std::move(std::get<0>(cv)))
    , resolve_(std::move(std::get<1>(cv)))
    , reject_(std::move(std::get<2>(cv))) {}
@@ -52,8 +55,9 @@ CVPromise::CVPromise(
 /** @brief Rejects the promise with End on destruction.
  *
  * This ensures pending waiters are released instead of blocking indefinitely.
+ * @throws std::bad_alloc When allocating the End exception used to reject pending waiters fails.
  */
-CVPromise::~CVPromise() {
+CVPromise::~CVPromise() noexcept(false) {
    auto const reject = [this] {
       std::shared_lock lock{mutex_};
       assert(reject_);
@@ -67,9 +71,10 @@ CVPromise::~CVPromise() {
 /** @brief Returns the current waitable promise.
  *
  * @return A copy of the underlying Promise<void>.
+ * @throws std::system_error When locking the CVPromise mutex fails.
  */
 CVPromise::
-operator Promise<void>() const {
+operator Promise<void>() const noexcept(false) {
    std::shared_lock lock{mutex_};
    return promise_;
 }
@@ -77,9 +82,10 @@ operator Promise<void>() const {
 /** @brief Returns the current waitable promise.
  *
  * @return A copy of the underlying Promise<void>.
+ * @throws std::system_error When locking the CVPromise mutex fails.
  */
 Promise<void>
-CVPromise::Wait() const {
+CVPromise::Wait() const noexcept(false) {
    std::shared_lock lock{mutex_};
    return promise_;
 }
@@ -87,9 +93,11 @@ CVPromise::Wait() const {
 /** @brief Returns the current waitable promise.
  *
  * @return A copy of the underlying Promise<void>.
+ * @throws std::system_error When locking the CVPromise mutex fails.
+ * @throws std::exception Any exception propagated while preparing the lock reacquisition.
  */
 Promise<void>
-CVPromise::Wait(promise::LockGuard& lock) const {
+CVPromise::Wait(promise::LockGuard& lock) const noexcept(false) {
    auto promise = [this] {
       std::shared_lock cv_lock{mutex_};
       return promise_;
@@ -103,16 +111,21 @@ CVPromise::Wait(promise::LockGuard& lock) const {
 /** @brief Dereferences to the underlying promise.
  *
  * @return A copy of the underlying Promise<void>.
+ * @throws std::system_error When locking the CVPromise mutex fails.
  */
 Promise<void>
-CVPromise::operator*() const {
+CVPromise::operator*() const noexcept(false) {
    std::shared_lock lock{mutex_};
    return promise_;
 }
 
-/** @brief Resolves the current promise state. */
+/**
+ * @brief Resolves the current promise state.
+ * @throws std::bad_alloc When allocating the next wait-cycle promises fails.
+ * @throws std::exception Any exception propagated while resolving the previous waiters.
+ */
 void
-CVPromise::Notify() {
+CVPromise::Notify() noexcept(false) {
    auto const [resolve, old_promise] = [this] {
       auto [new_promise, new_resolve, new_reject] = Promise<void>::Create();
 
@@ -134,16 +147,22 @@ CVPromise::Notify() {
    assert(old_promise.Done());
 }
 
-/** @brief Checks if the promise has been resolved. */
+/**
+ * @brief Checks if the promise has been resolved.
+ * @throws std::system_error When locking the CVPromise mutex fails.
+ */
 bool
-CVPromise::Resolved() const {
+CVPromise::Resolved() const noexcept(false) {
    std::shared_lock lock{mutex_};
    return promise_.Resolved();
 }
 
-/** @brief Checks if the promise has been rejected. */
+/**
+ * @brief Checks if the promise has been rejected.
+ * @throws std::system_error When locking the CVPromise mutex fails.
+ */
 bool
-CVPromise::Rejected() const {
+CVPromise::Rejected() const noexcept(false) {
    std::shared_lock lock{mutex_};
    return promise_.Rejected();
 }

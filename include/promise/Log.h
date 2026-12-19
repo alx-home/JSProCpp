@@ -94,12 +94,12 @@ public:
     * Diagnostics emitted afterwards - typically from promises destroyed during static
     * destruction - are dropped instead of touching a destroyed logger.
     */
-   ~Logger();
+   ~Logger() noexcept;
 
-   Logger(Logger const&)            = delete;
-   Logger(Logger&&)                 = delete;
-   Logger& operator=(Logger const&) = delete;
-   Logger& operator=(Logger&&)      = delete;
+   Logger(Logger const&) noexcept            = delete;
+   Logger(Logger&&) noexcept                 = delete;
+   Logger& operator=(Logger const&) noexcept = delete;
+   Logger& operator=(Logger&&) noexcept      = delete;
 
    /**
     * @brief Install the handler receiving diagnostics.
@@ -109,8 +109,11 @@ public:
     * @param handler Handler to install.
     *
     * @note Thread-safe: may be called concurrently with diagnostics being emitted.
+    *
+    * @throws std::bad_alloc When the handler wrapper cannot be allocated.
+    * @throws std::system_error When locking the logger fails.
     */
-   void SetHandler(LogHandler handler);
+   void SetHandler(LogHandler handler) noexcept(false);
 
    /**
     * @brief Emit a diagnostic through this logger.
@@ -122,8 +125,10 @@ public:
 
 private:
    /** @brief Default sink: prefix-tagged stderr, plus a debug assertion for error-level messages.
+    *
+    * @throws std::exception Any iostream exception thrown while writing to std::cerr.
     */
-   static void DefaultSink(LogLevel level, std::string_view message);
+   static void DefaultSink(LogLevel level, std::string_view message) noexcept(false);
 
    mutable std::mutex          mutex_{};
    std::shared_ptr<LogHandler> handler_{};
@@ -150,8 +155,11 @@ void Log(LogLevel level, std::string_view message) noexcept;
  * @param handler Handler to install, or an empty handler to restore the default.
  *
  * @note Does nothing when the application declared no `promise::Logger`. Thread-safe.
+ *
+ * @throws std::bad_alloc When the handler wrapper cannot be allocated.
+ * @throws std::system_error When locking the logger fails.
  */
-void SetLogHandler(LogHandler handler);
+void SetLogHandler(LogHandler handler) noexcept(false);
 
 namespace details {
 /** @brief Emit an error-level diagnostic. */

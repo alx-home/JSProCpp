@@ -43,10 +43,12 @@ namespace promise::details {
  * initial_suspend).
  * @note State queries (Done/Value/Exception) assume the promise has been
  * started.
+ * @throws std::bad_alloc When allocating the resolver for a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while resuming the coroutine.
  */
 template <class T>
 void
-WPromise<T>::EnsureStarted() const {
+WPromise<T>::EnsureStarted() const noexcept(false) {
    std::visit(
      [](auto const& state) constexpr {
         if (state) {
@@ -123,14 +125,14 @@ WPromise<T>::ReleaseDetails(Details& details) noexcept {
 }
 
 template <class T>
-WPromise<T>::WPromise(WPromise const& other)
+WPromise<T>::WPromise(WPromise const& other) noexcept
    : details_(other.details_) {
    AddHandles(details_);
 }
 
 template <class T>
 WPromise<T>&
-WPromise<T>::operator=(WPromise const& other) {
+WPromise<T>::operator=(WPromise const& other) noexcept {
    if (this != &other) {
       // Add the new reference before releasing the old one: if both handles point at the same
       // state (or another thread races us), the count must never hit zero prematurely.
@@ -159,28 +161,31 @@ WPromise<T>::operator=(WPromise&& other) noexcept {
 }
 
 template <class T>
-WPromise<T>::~WPromise() {
+WPromise<T>::~WPromise() noexcept {
    ReleaseDetails(details_);
 }
 
 template <class T>
 template <class FUN>
    requires(function_constructible<FUN>)
-WPromise<T>::WPromise(FUN&& fun)
+WPromise<T>::WPromise(FUN&& fun) noexcept(false)
    : WPromise(MakePromise(std::forward<FUN>(fun))) {}
 
 template <class T>
-WPromise<T>::VAwaitable::VAwaitable(WPromise<T>::Details details)
+WPromise<T>::VAwaitable::VAwaitable(WPromise<T>::Details details) noexcept
    : details_(std::move(details)) {}
 
 /**
  * @brief Check if the promise can resume immediately.
  *
  * @return True if ready to resume.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated by the concrete promise while preparing the
+ * await.
  */
 template <class T>
 bool
-WPromise<T>::VAwaitable::await_ready() const {
+WPromise<T>::VAwaitable::await_ready() const noexcept(false) {
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -195,10 +200,11 @@ WPromise<T>::VAwaitable::await_ready() const {
  * @brief Suspend the coroutine and register continuation.
  *
  * @param h Awaiting coroutine handle.
+ * @throws std::exception Any exception propagated while registering the awaiting continuation.
  */
 template <class T>
 bool
-WPromise<T>::VAwaitable::await_suspend(std::coroutine_handle<> h) const {
+WPromise<T>::VAwaitable::await_suspend(std::coroutine_handle<> h) const noexcept(false) {
    return std::visit(
      [h = std::move(h)](auto const& details) constexpr {
         assert(details);
@@ -233,17 +239,19 @@ WPromise<T>::VAwaitable::await_resume() const noexcept(false) {
 }
 
 template <class T>
-WPromise<T>::Awaitable::Awaitable(Details details)
+WPromise<T>::Awaitable::Awaitable(Details details) noexcept
    : details_(std::move(details)) {}
 
 /**
  * @brief Check if the promise can resume immediately.
  *
  * @return True if ready to resume.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::system_error When locking the promise mutex fails.
  */
 template <class T>
 bool
-WPromise<T>::Awaitable::await_ready() const {
+WPromise<T>::Awaitable::await_ready() const noexcept(false) {
    return std::visit(
      [](auto const& details) constexpr {
         assert(details);
@@ -258,10 +266,11 @@ WPromise<T>::Awaitable::await_ready() const {
  * @brief Suspend the coroutine and register continuation.
  *
  * @param h Awaiting coroutine handle.
+ * @throws std::exception Any exception propagated while registering the awaiting continuation.
  */
 template <class T>
 bool
-WPromise<T>::Awaitable::await_suspend(std::coroutine_handle<> h) const {
+WPromise<T>::Awaitable::await_suspend(std::coroutine_handle<> h) const noexcept(false) {
    return std::visit(
      [h = std::move(h)](auto const& details) constexpr {
         assert(details);
@@ -313,7 +322,7 @@ WPromise<T>::Awaitable::await_resume() noexcept(false) {
 
 template <class T>
 typename WPromise<T>::Awaitable
-WPromise<T>::operator co_await() {
+WPromise<T>::operator co_await() noexcept {
    return Awaitable{details_};
 }
 
@@ -325,10 +334,11 @@ WPromise<T>::Watcher::Watcher(Details details) noexcept
  * @brief Wait for the promise to be awaited.
  *
  * @param current_count Optional current use count to wait from a specific point.
+ * @throws std::system_error When locking or waiting on the promise condition variable fails.
  */
 template <class T>
 void
-WPromise<T>::Watcher::WaitAwaited(std::optional<std::size_t> current_count) const {
+WPromise<T>::Watcher::WaitAwaited(std::optional<std::size_t> current_count) const noexcept(false) {
    std::visit(
      [current_count](auto const& details) constexpr {
         if (details) {
@@ -341,10 +351,11 @@ WPromise<T>::Watcher::WaitAwaited(std::optional<std::size_t> current_count) cons
 
 /**
  * @brief Wait for the promise to be resolved or rejected.
+ * @throws std::system_error When locking or waiting on the promise condition variable fails.
  */
 template <class T>
 void
-WPromise<T>::Watcher::WaitDone() const {
+WPromise<T>::Watcher::WaitDone() const noexcept(false) {
    std::visit(
      [](auto const& details) constexpr {
         if (details) {
@@ -359,10 +370,12 @@ WPromise<T>::Watcher::WaitDone() const {
  * @brief Check if the promise is resolved or rejected.
  *
  * @return True if resolved or rejected.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 [[nodiscard]] bool
-WPromise<T>::Watcher::Done() const noexcept {
+WPromise<T>::Watcher::Done() const noexcept(false) {
    return std::visit(
      [](auto const& details) constexpr {
         if (!details) {
@@ -396,10 +409,12 @@ WPromise<T>::Watcher::Valid() const noexcept {
  * @brief Obtain a non-owning observer of the promise state.
  *
  * @return Watcher observing this promise.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 typename WPromise<T>::Watcher
-WPromise<T>::Watch() const noexcept {
+WPromise<T>::Watch() const noexcept(false) {
    EnsureStarted();
 
    return Watcher{details_};
@@ -409,10 +424,12 @@ WPromise<T>::Watch() const noexcept {
  * @brief Check if the promise is resolved or rejected.
  *
  * @return True if resolved or rejected.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 [[nodiscard]] bool
-WPromise<T>::Done() const noexcept {
+WPromise<T>::Done() const noexcept(false) {
    EnsureStarted();
 
    return std::visit(
@@ -429,10 +446,12 @@ WPromise<T>::Done() const noexcept {
  * @brief Check if the promise is rejected.
  *
  * @return True if rejected.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 [[nodiscard]] bool
-WPromise<T>::Rejected() const noexcept {
+WPromise<T>::Rejected() const noexcept(false) {
    EnsureStarted();
 
    return std::visit(
@@ -449,10 +468,12 @@ WPromise<T>::Rejected() const noexcept {
  * @brief Check if the promise is resolved.
  *
  * @return True if resolved.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 [[nodiscard]] bool
-WPromise<T>::Resolved() const noexcept {
+WPromise<T>::Resolved() const noexcept(false) {
    EnsureStarted();
 
    return std::visit(
@@ -471,12 +492,14 @@ WPromise<T>::Resolved() const noexcept {
  * @return Resolved value.
  *
  * @warning Undefined if called before resolution.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 template <class...>
    requires(!std::is_void_v<T>)
 [[nodiscard]] cref_or_void_t<T>
-WPromise<T>::Value() const noexcept {
+WPromise<T>::Value() const noexcept(false) {
    EnsureStarted();
 
    return std::visit(
@@ -497,12 +520,14 @@ WPromise<T>::Value() const noexcept {
  * @return Resolved value.
  *
  * @warning Undefined if called before resolution.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 template <class...>
    requires(!std::is_void_v<T>)
 [[nodiscard]] ref_or_void_t<T>
-WPromise<T>::Value() noexcept {
+WPromise<T>::Value() noexcept(false) {
    EnsureStarted();
 
    return std::visit(
@@ -521,10 +546,12 @@ WPromise<T>::Value() noexcept {
  * @brief Get the stored exception (valid when rejected).
  *
  * @return Stored exception pointer.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 [[nodiscard]] std::exception_ptr
-WPromise<T>::Exception() const noexcept {
+WPromise<T>::Exception() const noexcept(false) {
    EnsureStarted();
 
    return std::visit(
@@ -543,10 +570,12 @@ WPromise<T>::Exception() const noexcept {
  * @brief Get the number of awaiters currently waiting on this promise.
  *
  * @return Number of awaiters.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 [[nodiscard]] std::size_t
-WPromise<T>::Awaiters() const noexcept {
+WPromise<T>::Awaiters() const noexcept(false) {
    EnsureStarted();
 
    return std::visit(
@@ -563,10 +592,12 @@ WPromise<T>::Awaiters() const noexcept {
  * @brief Get the total number of awaiter registrations on this promise.
  *
  * @return Total number of awaiter registrations.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 [[nodiscard]] std::size_t
-WPromise<T>::UseCount() const noexcept {
+WPromise<T>::UseCount() const noexcept(false) {
    EnsureStarted();
 
    return std::visit(
@@ -583,10 +614,13 @@ WPromise<T>::UseCount() const noexcept {
  *
  * @param current_count Optional current use count to wait from a specific
  * point.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
+ * @throws std::system_error When locking or waiting on the promise condition variable fails.
  */
 template <class T>
 void
-WPromise<T>::WaitAwaited(std::optional<std::size_t> current_count) const {
+WPromise<T>::WaitAwaited(std::optional<std::size_t> current_count) const noexcept(false) {
    EnsureStarted();
 
    std::visit(
@@ -600,10 +634,13 @@ WPromise<T>::WaitAwaited(std::optional<std::size_t> current_count) const {
 
 /**
  * @brief Wait for the promise to be resolved or rejected.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
+ * @throws std::system_error When locking or waiting on the promise condition variable fails.
  */
 template <class T>
 void
-WPromise<T>::WaitDone() const {
+WPromise<T>::WaitDone() const noexcept(false) {
    EnsureStarted();
 
    std::visit(
@@ -619,10 +656,12 @@ WPromise<T>::WaitDone() const {
  * @brief Register a handler invoked if the last handle is dropped or cancellation is requested.
  *
  * @param handler Callback to run on abandonment or cancellation; may be empty to remove it.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise.
  */
 template <class T>
 void
-WPromise<T>::OnAbandon(std::move_only_function<void(bool abandoned)> handler) {
+WPromise<T>::OnAbandon(std::move_only_function<void(bool abandoned)> handler) noexcept(false) {
    EnsureStarted();
 
    std::visit(
@@ -636,10 +675,13 @@ WPromise<T>::OnAbandon(std::move_only_function<void(bool abandoned)> handler) {
 
 /**
  * @brief Explicitly request cancellation of a pending promise.
+ * @throws std::bad_alloc When lazily starting a directly called coroutine fails.
+ * @throws std::exception Any exception propagated while starting the promise. Exceptions thrown by
+ * the cancellation handler are swallowed.
  */
 template <class T>
 void
-WPromise<T>::Cancel() const noexcept {
+WPromise<T>::Cancel() const noexcept(false) {
    EnsureStarted();
 
    std::visit(
@@ -662,11 +704,14 @@ WPromise<T>::Cancel() const noexcept {
  *
  * @return Chained promise.
  * @note Best practice: store the returned promise or call Detach().
+ * @throws std::bad_alloc When allocating promise state or handles fails.
+ * @throws std::exception Any exception propagated by the callable, its arguments, or resumed
+ * continuations.
  */
 template <class T>
 template <class FUN, class SELF, class... ARGS>
 [[nodiscard("Either store this promise or call Detach()")]] constexpr ThenReturn<FUN>
-WPromise<T>::Then(this SELF&& self, FUN&& func, ARGS&&... args) {
+WPromise<T>::Then(this SELF&& self, FUN&& func, ARGS&&... args) noexcept(false) {
    // Normalize lambdas and functors into a single type to reduce instantiations
 
    if constexpr (!IS_FUNCTION<FUN> && function_constructible<FUN>) {
@@ -692,11 +737,14 @@ WPromise<T>::Then(this SELF&& self, FUN&& func, ARGS&&... args) {
  *
  * @return Chained promise.
  * @note Best practice: store the returned promise or call Detach().
+ * @throws std::bad_alloc When allocating promise state or handles fails.
+ * @throws std::exception Any exception propagated by the callable, its arguments, or resumed
+ * continuations.
  */
 template <class T>
 template <class FUN, class SELF, class... ARGS>
 [[nodiscard("Either store this promise or call Detach()")]] constexpr ThenReturn<FUN>
-WPromise<T>::ThenImpl(this SELF&& self, FUN&& func, ARGS&&... args) {
+WPromise<T>::ThenImpl(this SELF&& self, FUN&& func, ARGS&&... args) noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Then std::move_only_function shall have been explicitly specified."
@@ -731,11 +779,14 @@ WPromise<T>::ThenImpl(this SELF&& self, FUN&& func, ARGS&&... args) {
  *
  * @return Chained promise.
  * @note Best practice: store the returned promise or call Detach().
+ * @throws std::bad_alloc When allocating promise state or handles fails.
+ * @throws std::exception Any exception propagated by the callable, its arguments, or resumed
+ * continuations.
  */
 template <class T>
 template <class FUN, class SELF, class... ARGS>
 [[nodiscard("Either store this promise or call Detach()")]] constexpr CatchReturn<T, FUN>
-WPromise<T>::Catch(this SELF&& self, FUN&& func, ARGS&&... args) {
+WPromise<T>::Catch(this SELF&& self, FUN&& func, ARGS&&... args) noexcept(false) {
    // Normalize lambdas and functors into a single type to reduce instantiations
 
    if constexpr (!IS_FUNCTION<FUN> && function_constructible<FUN>) {
@@ -761,11 +812,14 @@ WPromise<T>::Catch(this SELF&& self, FUN&& func, ARGS&&... args) {
  *
  * @return Chained promise.
  * @note Best practice: store the returned promise or call Detach().
+ * @throws std::bad_alloc When allocating promise state or handles fails.
+ * @throws std::exception Any exception propagated by the callable, its arguments, or resumed
+ * continuations.
  */
 template <class T>
 template <class FUN, class SELF, class... ARGS>
 [[nodiscard("Either store this promise or call Detach()")]] constexpr CatchReturn<T, FUN>
-WPromise<T>::CatchImpl(this SELF&& self, FUN&& func, ARGS&&... args) {
+WPromise<T>::CatchImpl(this SELF&& self, FUN&& func, ARGS&&... args) noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Catch std::move_only_function shall have been explicitly specified."
@@ -798,11 +852,14 @@ WPromise<T>::CatchImpl(this SELF&& self, FUN&& func, ARGS&&... args) {
  *
  * @return Chained promise.
  * @note Best practice: store the returned promise or call Detach().
+ * @throws std::bad_alloc When allocating promise state or handles fails.
+ * @throws std::exception Any exception propagated by the callable, its arguments, or resumed
+ * continuations.
  */
 template <class T>
 template <class FUN, class SELF>
 [[nodiscard("Either store this promise or call Detach()")]] constexpr FinallyReturn<T>
-WPromise<T>::Finally(this SELF&& self, FUN&& func) {
+WPromise<T>::Finally(this SELF&& self, FUN&& func) noexcept(false) {
    // Normalize lambdas and functors into a single type to reduce instantiations
 
    if constexpr (!IS_FUNCTION<FUN> && function_constructible<FUN>) {
@@ -823,11 +880,14 @@ WPromise<T>::Finally(this SELF&& self, FUN&& func) {
  *
  * @return Chained promise.
  * @note Best practice: store the returned promise or call Detach().
+ * @throws std::bad_alloc When allocating promise state or handles fails.
+ * @throws std::exception Any exception propagated by the callable, its arguments, or resumed
+ * continuations.
  */
 template <class T>
 template <class FUN, class SELF>
 [[nodiscard("Either store this promise or call Detach()")]] constexpr FinallyReturn<T>
-WPromise<T>::FinallyImpl(this SELF&& self, FUN&& func) {
+WPromise<T>::FinallyImpl(this SELF&& self, FUN&& func) noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Finally std::move_only_function shall have been explicitly specified."
@@ -859,6 +919,8 @@ WPromise<T>::FinallyImpl(this SELF&& self, FUN&& func) {
  *
  * @return Chained promise.
  * @note Best practice: store the returned promise or call Detach().
+ * @throws std::bad_alloc When allocating the chained promise or continuation fails.
+ * @throws std::exception Any exception propagated while registering or invoking the continuation.
  */
 template <class T>
 template <class T2, class SELF>
@@ -868,7 +930,7 @@ WPromise<T>::Race(
   WPromise<T2>&&                               race_promise,
   std::shared_ptr<promise::Resolve<T2>> const& resolve,
   std::shared_ptr<promise::Reject> const&      reject
-) {
+) noexcept(false) {
    self.EnsureStarted();
 
    return std::visit(
@@ -897,11 +959,14 @@ WPromise<T>::Race(
  * @param args Constructor args for the resolved value (if any).
  *
  * @return Resolved promise.
+ * @throws std::bad_alloc When allocating the promise state, value, or handles fails.
+ * @throws std::exception Any exception thrown while constructing the resolved value or running
+ * resolution callbacks.
  */
 template <class T>
 template <class... ARGS>
 constexpr WPromise<T>
-WPromise<T>::Resolve(ARGS&&... args) {
+WPromise<T>::Resolve(ARGS&&... args) noexcept(false) {
    return Promise::Resolve(std::forward<ARGS>(args)...);
 }
 
@@ -914,11 +979,14 @@ WPromise<T>::Resolve(ARGS&&... args) {
  * @param args Constructor args for the rejection value (if any).
  *
  * @return Rejected promise.
+ * @throws std::bad_alloc When allocating the promise state, exception, or handles fails.
+ * @throws std::exception Any exception thrown while constructing the rejection exception or running
+ * rejection callbacks.
  */
 template <class T>
 template <class... ARGS>
 constexpr WPromise<T>
-WPromise<T>::Reject(ARGS&&... args) {
+WPromise<T>::Reject(ARGS&&... args) noexcept(false) {
    return Promise::Reject(std::forward<ARGS>(args)...);
 }
 
@@ -931,18 +999,21 @@ WPromise<T>::Reject(ARGS&&... args) {
  * @param args Constructor args for the rejection value (if any).
  *
  * @return Rejected promise.
+ * @throws std::bad_alloc When allocating the promise state, exception, or handles fails.
+ * @throws std::exception Any exception thrown while constructing the rejection exception or running
+ * rejection callbacks.
  */
 template <class T>
 template <class EXCEPTION, class... ARGS>
 constexpr WPromise<T>
-WPromise<T>::Reject(ARGS&&... args) {
+WPromise<T>::Reject(ARGS&&... args) noexcept(false) {
    return Promise::template Reject<EXCEPTION>(std::forward<ARGS>(args)...);
 }
 
 template <class T>
 constexpr std::
   tuple<WPromise<T>, std::shared_ptr<promise::Resolve<T>>, std::shared_ptr<promise::Reject>>
-  WPromise<T>::Create() {
+  WPromise<T>::Create() noexcept(false) {
    return RPromise::Create();
 }
 
@@ -951,10 +1022,12 @@ constexpr std::
  *
  * @return Reference to promise details.
  * @note Best practice: detach only when the promise must outlive this handle.
+ * @throws std::system_error When locking or waiting on the promise state fails. Exceptions from
+ * cancellation handlers are swallowed.
  */
 template <class T>
 void
-WPromise<T>::Detach() && {
+WPromise<T>::Detach() && noexcept(false) {
    this->EnsureStarted();
 
    return std::visit(
@@ -969,10 +1042,12 @@ WPromise<T>::Detach() && {
 
 /**
  * @brief Type-erased detach for VPromise.
+ * @throws std::system_error When locking or waiting on the promise state fails. Exceptions from
+ * cancellation handlers are swallowed.
  */
 template <class T>
 void
-WPromise<T>::VDetach() && {
+WPromise<T>::VDetach() && noexcept(false) {
    static_cast<WPromise&&>(*this).Detach();
 }
 
@@ -982,11 +1057,13 @@ WPromise<T>::VDetach() && {
  * @tparam TYPE Type of the type-erased promise (defaults to VPromise).
  *
  * @return Shared pointer to a type-erased promise.
+ * @throws std::bad_alloc When allocating the type-erased handle fails.
+ * @throws std::exception Any exception propagated while lazily starting the promise.
  */
 template <class T>
 template <class TYPE>
 [[nodiscard]] std::shared_ptr<TYPE>
-WPromise<T>::ToPointer() && {
+WPromise<T>::ToPointer() && noexcept(false) {
    this->EnsureStarted();
 
    return std::shared_ptr<TYPE>(static_cast<TYPE*>(new WPromise{std::move(details_)}));
@@ -996,10 +1073,11 @@ WPromise<T>::ToPointer() && {
  * @brief Type-erased awaitable for VPromise.
  *
  * @return Reference to a type-erased awaitable wrapper.
+ * @throws std::bad_alloc When allocating the type-erased awaitable fails.
  */
 template <class T>
 VPromise::Awaitable&
-WPromise<T>::VAwait() {
+WPromise<T>::VAwait() noexcept(false) {
    return *new VAwaitable{details_};
 }
 
@@ -1012,7 +1090,7 @@ WPromise<T>::VAwait() {
  */
 template <class T>
 template <bool WITH_RESOLVER>
-WPromise<T>::WPromise(std::shared_ptr<promise::details::Promise<T, WITH_RESOLVER>> details)
+WPromise<T>::WPromise(std::shared_ptr<promise::details::Promise<T, WITH_RESOLVER>> details) noexcept
    : details_(std::move(details)) {
    // Creating a handle around an existing state adds one owning reference.
    AddHandles(details_);
@@ -1027,17 +1105,19 @@ WPromise<T>::WPromise(std::shared_ptr<promise::details::Promise<T, WITH_RESOLVER
  * @param details Shared promise state.
  */
 template <class T>
-WPromise<T>::WPromise(Details details)
+WPromise<T>::WPromise(Details details) noexcept
    : details_(std::move(details)) {}
 
 /**
  * @brief Detach so the promise can live independently of this handle.
  * @return Reference to promise details.
  * @note Best practice: detach only when the promise must outlive this handle.
+ * @throws std::system_error When locking or waiting on the promise state fails. Exceptions thrown
+ * by an abandon/cancellation handler are swallowed internally.
  */
 template <class T, bool WITH_RESOLVER>
 Promise<T, WITH_RESOLVER>&
-IPromise<T, WITH_RESOLVER>::Detach() && {
+IPromise<T, WITH_RESOLVER>::Detach() && noexcept(false) {
    using Promise = std::shared_ptr<promise::details::Promise<T, WITH_RESOLVER>>;
 
    auto& details_ptr = std::get<Promise>(this->details_);
@@ -1053,12 +1133,13 @@ IPromise<T, WITH_RESOLVER>::Detach() && {
  * @brief Start a resolver-less promise.
  * @return This promise handle (lvalue) or detached handle (rvalue).
  * @note Best practice: keep or detach the handle immediately after starting.
+ * @throws std::exception Any exception propagated while starting the coroutine.
  */
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
    requires(!WITH_RESOLVER)
 Promise<T, WITH_RESOLVER>&
-IPromise<T, WITH_RESOLVER>::operator()(this SELF&& self) {
+IPromise<T, WITH_RESOLVER>::operator()(this SELF&& self) noexcept(false) {
    using Promise = std::shared_ptr<promise::details::Promise<T, WITH_RESOLVER>>;
 
    assert(std::holds_alternative<Promise>(self.details_));
@@ -1076,6 +1157,8 @@ IPromise<T, WITH_RESOLVER>::operator()(this SELF&& self) {
  * @param resolver Resolver to drive the promise.
  * @return This promise handle (lvalue) or detached handle (rvalue).
  * @note Best practice: keep or detach the handle immediately after starting.
+ * @throws std::exception Any exception propagated while attaching the resolver or starting the
+ * coroutine.
  */
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
@@ -1084,7 +1167,7 @@ Promise<T, WITH_RESOLVER>&
 IPromise<T, WITH_RESOLVER>::operator()(
   this SELF&&                             self,
   std::unique_ptr<promise::Resolver<T>>&& resolver
-) {
+) noexcept(false) {
    using Promise = std::shared_ptr<promise::details::Promise<T, WITH_RESOLVER>>;
    assert(std::holds_alternative<Promise>(self.details_));
    (*std::get<Promise>(self.details_))(std::move(resolver));
@@ -1099,12 +1182,20 @@ IPromise<T, WITH_RESOLVER>::operator()(
 /**
  * @brief Construct from coroutine handle.
  * @param handle Coroutine handle.
+ * @throws std::bad_alloc When allocating the shared promise state fails.
  */
 template <class T, bool WITH_RESOLVER>
-IPromise<T, WITH_RESOLVER>::IPromise(Details::handle_type handle)
+IPromise<T, WITH_RESOLVER>::IPromise(Details::handle_type handle) noexcept(false)
    : WPromise<T>{std::shared_ptr<Details>{[&handle]() constexpr {
+      /** @brief Helper enabling std::make_shared on the protected Promise constructor. */
       struct MakeSharedFriend : Details {
-         MakeSharedFriend(Details::handle_type handle)
+         /**
+          * @brief Adopt a coroutine handle.
+          * @param handle Coroutine handle to adopt.
+          * @throws std::bad_alloc When allocating the promise resolver state fails.
+          * @throws std::system_error When locking the promise state fails.
+          */
+         MakeSharedFriend(Details::handle_type handle) noexcept(false)
             : Details(std::move(handle)) {}
       };
 
@@ -1116,10 +1207,11 @@ IPromise<T, WITH_RESOLVER>::IPromise(Details::handle_type handle)
  *
  * @return Reference to a heap-allocated awaitable wrapper.
  * @warning The wrapper is deleted in await_resume.
+ * @throws std::bad_alloc When the awaitable wrapper cannot be allocated.
  */
 template <class T, bool WITH_RESOLVER>
 VPromise::Awaitable&
-Promise<T, WITH_RESOLVER>::VAwait() {
+Promise<T, WITH_RESOLVER>::VAwait() noexcept(false) {
    return *new WPromise<T>::VAwaitable{this->shared_from_this()};
 }
 

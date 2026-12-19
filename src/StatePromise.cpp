@@ -30,8 +30,11 @@ SOFTWARE.
 #include <optional>
 #include <utility>
 
-/** @brief Constructs a new StatePromise with a fresh promise state. */
-StatePromise::StatePromise()
+/**
+ * @brief Constructs a new StatePromise with a fresh promise state.
+ * @throws std::bad_alloc When allocating the internal promises or handles fails.
+ */
+StatePromise::StatePromise() noexcept(false)
    : StatePromise(
        [] {
           auto [promise, resolve, reject] = Promise<void>::Create();
@@ -53,32 +56,46 @@ StatePromise::StatePromise(
     Promise<void>,
     std::shared_ptr<promise::Resolve<void>>,
     std::shared_ptr<promise::Reject>>&& done_promise
-)
+) noexcept
    : ready_promise_(std::move(std::get<0>(ready_promise)))
    , ready_resolve_(std::move(std::get<1>(ready_promise)))
    , done_promise_(std::move(std::get<0>(done_promise)))
    , done_resolve_(std::move(std::get<1>(done_promise))) {}
 
-/** @brief Marks the state promise as done during destruction. */
-StatePromise::~StatePromise() { Done(); }
+/**
+ * @brief Marks the state promise as done during destruction.
+ * @throws std::exception Any exception propagated while unblocking pending waiters (including
+ * std::bad_alloc).
+ */
+StatePromise::~StatePromise() noexcept(false) { Done(); }
 
-/** @brief Get the promise resolved when Ready() is called. */
+/**
+ * @brief Get the promise resolved when Ready() is called.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ */
 Promise<void>
-StatePromise::WaitReady() const {
+StatePromise::WaitReady() const noexcept(false) {
    std::scoped_lock lock{mutex_};
    return ready_promise_;
 }
 
-/** @brief Get the promise resolved when Done() is called. */
+/**
+ * @brief Get the promise resolved when Done() is called.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ */
 Promise<void>
-StatePromise::WaitDone() const {
+StatePromise::WaitDone() const noexcept(false) {
    std::scoped_lock lock{mutex_};
    return done_promise_;
 }
 
-/** @brief Get the promise resolved when either Ready() or Done() is called. */
+/**
+ * @brief Get the promise resolved when either Ready() or Done() is called.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ * @throws std::bad_alloc When allocating the race promise fails.
+ */
 Promise<void>
-StatePromise::Wait() const {
+StatePromise::Wait() const noexcept(false) {
    auto [done, ready] = [this] {
       std::scoped_lock lock{mutex_};
       return std::make_pair(done_promise_, ready_promise_);
@@ -87,9 +104,13 @@ StatePromise::Wait() const {
    return promise::Race(std::move(done), std::move(ready));
 }
 
-/** @brief Get the promise resolved when either Ready() or Done() is called. */
+/**
+ * @brief Get the promise resolved when either Ready() or Done() is called.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ * @throws std::bad_alloc When allocating the race or rejection continuation fails.
+ */
 Promise<void>
-StatePromise::WaitWithReject() const {
+StatePromise::WaitWithReject() const noexcept(false) {
    auto [done, ready] = [this] {
       std::scoped_lock lock{mutex_};
       return std::make_pair(done_promise_, ready_promise_);
@@ -105,9 +126,13 @@ StatePromise::WaitWithReject() const {
    );
 }
 
-/** @brief Waits for the promise to be done with rejection. */
+/**
+ * @brief Waits for the promise to be done with rejection.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ * @throws std::bad_alloc When allocating the rejection continuation fails.
+ */
 [[nodiscard]] Promise<void>
-StatePromise::WaitDoneWithReject() const {
+StatePromise::WaitDoneWithReject() const noexcept(false) {
    auto done = [this] {
       std::scoped_lock lock{mutex_};
       return done_promise_;
@@ -118,9 +143,14 @@ StatePromise::WaitDoneWithReject() const {
    });
 }
 
-/** @brief Marks the state as ready. */
+/**
+ * @brief Marks the state as ready.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ * @throws std::exception Any exception propagated by resumed continuations (including
+ * std::bad_alloc).
+ */
 void
-StatePromise::Ready() {
+StatePromise::Ready() noexcept(false) {
    std::shared_ptr<promise::Resolve<void>> resolve{};
    {
       std::scoped_lock lock{mutex_};
@@ -137,9 +167,14 @@ StatePromise::Ready() {
    (*resolve)();
 }
 
-/** @brief Marks the state as done. */
+/**
+ * @brief Marks the state as done.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ * @throws std::exception Any exception propagated by resumed continuations (including
+ * std::bad_alloc).
+ */
 void
-StatePromise::Done() {
+StatePromise::Done() noexcept(false) {
    std::shared_ptr<promise::Resolve<void>> done{};
    std::shared_ptr<promise::Resolve<void>> ready{};
    bool                                    resolve_ready = false;
@@ -168,16 +203,23 @@ StatePromise::Done() {
    }
 }
 
-/** @brief Reports whether both internal promises reached the done state. */
+/**
+ * @brief Reports whether both internal promises reached the done state.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ */
 bool
-StatePromise::IsDone() const {
+StatePromise::IsDone() const noexcept(false) {
    std::scoped_lock lock{mutex_};
    return done_ && ready_;
 }
 
-/** @brief Resets the promises to their initial pending state. */
+/**
+ * @brief Resets the promises to their initial pending state.
+ * @throws std::system_error When locking the StatePromise mutex fails.
+ * @throws std::bad_alloc When allocating the next-cycle promises fails.
+ */
 void
-StatePromise::Reset() {
+StatePromise::Reset() noexcept(false) {
    std::optional<Promise<void>> retired_ready{};
    std::optional<Promise<void>> retired_done{};
 

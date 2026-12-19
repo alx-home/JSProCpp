@@ -54,7 +54,7 @@ Logger::Logger() noexcept {
    );
 }
 
-Logger::~Logger() {
+Logger::~Logger() noexcept {
    Logger* expected = this;
 
    [[maybe_unused]] auto const result{active_logger.compare_exchange_strong(expected, nullptr)};
@@ -62,7 +62,7 @@ Logger::~Logger() {
 }
 
 void
-Logger::SetHandler(LogHandler handler) {
+Logger::SetHandler(LogHandler handler) noexcept(false) {
    auto shared = handler ? std::make_shared<LogHandler>(std::move(handler)) : nullptr;
 
    std::scoped_lock lock{mutex_};
@@ -70,7 +70,7 @@ Logger::SetHandler(LogHandler handler) {
 }
 
 void
-Logger::DefaultSink(LogLevel level, std::string_view message) {
+Logger::DefaultSink(LogLevel level, std::string_view message) noexcept(false) {
    if (level == LogLevel::ERR) {
       std::cerr << "[jsprocpp][error] " << message << '\n';
 
@@ -112,7 +112,7 @@ Log(LogLevel level, std::string_view message) noexcept {
 }
 
 void
-SetLogHandler(LogHandler handler) {
+SetLogHandler(LogHandler handler) noexcept(false) {
    if (Logger* const logger = active_logger) {
       logger->SetHandler(std::move(handler));
    }

@@ -33,7 +33,7 @@ namespace promise {
 class MessageQueue : public Pool<1> {
 public:
    using Pool<1>::Pool;
-   ~MessageQueue() override = default;
+   ~MessageQueue() noexcept override = default;
 
    using Pool<1>::Dispatch;
    using Pool<1>::Stop;
@@ -45,17 +45,20 @@ public:
     * @param args Arguments to be passed to the function.
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
+    * @throws std::bad_alloc When allocating the promise state or queued task fails.
+    * @throws std::exception When moving the task into the queue fails.
     */
    template <class... ARGS>
-   [[nodiscard]] auto Ensure(ARGS&&... args) const {
+   [[nodiscard]] auto Ensure(ARGS&&... args) const noexcept(false) {
       return Dispatch(std::forward<ARGS>(args)...);
    }
 
    /** @brief Gets the ID of the thread running the message queue.
     *
     * @return The ID of the thread running the message queue.
+    * @throws std::exception When the underlying pool cannot report its thread IDs.
     */
-   [[nodiscard]] std::thread::id ThreadId() const;
+   [[nodiscard]] std::thread::id ThreadId() const noexcept(false);
 };
 
 }  // namespace promise

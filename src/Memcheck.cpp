@@ -44,8 +44,10 @@ std::atomic<MemcheckRegistry*> active_registry{nullptr};
  * @brief Construct a Refcount for a promise pointer.
  *
  * @param ptr Pointer to the promise being tracked.
+ * @throws std::bad_alloc When registering the promise pointer fails.
+ * @throws std::system_error When locking the tracking registry fails.
  */
-Refcount::Refcount([[maybe_unused]] VPromise* ptr) {
+Refcount::Refcount([[maybe_unused]] VPromise* ptr) noexcept(false) {
    if (details::MemcheckRegistry* const registry = details::active_registry.load()) {
 #   ifdef JSPROCPP_MEMCHECK_FULL
       {
@@ -64,7 +66,7 @@ Refcount::Refcount([[maybe_unused]] VPromise* ptr) {
  * @brief Destructor that decrements the counter and removes the pointer from
  * tracking.
  */
-Refcount::~Refcount() {
+Refcount::~Refcount() noexcept {
    if (registry_ != nullptr && details::active_registry.load() == registry_) {
 #   ifdef JSPROCPP_MEMCHECK_FULL
       {
@@ -81,7 +83,7 @@ namespace mmchk {
 
 Check::Check() noexcept { details::active_registry = &registry_; }
 
-Check::~Check() {
+Check::~Check() noexcept(false) {
    details::active_registry = nullptr;
 
    auto const refcount = registry_.counter_.load();
@@ -115,7 +117,7 @@ Check::~Check() {
  * @return Scope guard that checks for memory leaks on destruction.
  */
 [[nodiscard]] mmchk::Check
-Memcheck() {
+Memcheck() noexcept {
    return mmchk::Check{};
 }
 #endif  // JSPROCPP_MEMCHECK

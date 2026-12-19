@@ -32,15 +32,17 @@ namespace promise {
  *
  * @param resolver Shared resolver state used to resolve the promise.
  */
-Resolve<void>::Resolve(std::shared_ptr<Resolver<void>> resolver)
+Resolve<void>::Resolve(std::shared_ptr<Resolver<void>> resolver) noexcept
    : resolver_(std::move(resolver)) {}
 
 /** @brief Resolves the underlying void promise.
  *
  * @return true when resolution succeeds.
+ * @throws std::exception Any exception propagated by the resolved continuation or resumed coroutine
+ * (or std::bad_alloc while allocating internal state).
  */
 bool
-Resolve<void>::operator()() const {
+Resolve<void>::operator()() const noexcept(false) {
    return resolver_->Resolve();
 }
 
@@ -49,14 +51,15 @@ Resolve<void>::operator()() const {
  * @return true when the resolver reached a terminal state.
  */
 Resolve<void>::
-operator bool() const {
+operator bool() const noexcept {
    return resolver_->Done();
 }
 
 std::shared_ptr<Resolve<void>>
-Resolve<void>::Create(std::shared_ptr<Resolver<void>> resolver) {
+Resolve<void>::Create(std::shared_ptr<Resolver<void>> resolver) noexcept(false) {
+   /** @brief Helper enabling std::make_shared on the protected Resolve constructor. */
    struct MakeSharedEnabler : public Resolve<void> {
-      MakeSharedEnabler(std::shared_ptr<Resolver<void>> resolver)
+      MakeSharedEnabler(std::shared_ptr<Resolver<void>> resolver) noexcept
          : Resolve<void>(std::move(resolver)) {}
    };
    return std::make_shared<MakeSharedEnabler>(std::move(resolver));

@@ -36,12 +36,16 @@ namespace utils::queue {
  * @param callback Callable invoked with the object; its return value resolves the promise.
  * @return Promise that resolves with the callback's return value, or rejects if the queue is
  * stopped.
+ * @throws std::bad_alloc When allocating the promise state or queued task fails.
+ * @throws std::exception When moving the callback or task into the queue fails.
  */
 template <class OBJECT, class OBJECT_PUBLIC>
 template <class T>
    requires(!std::is_void_v<T>)
 Promise<T>
-Proxy<OBJECT, OBJECT_PUBLIC>::operator()(std::function<T(OBJECT_PUBLIC&)>&& callback) {
+Proxy<OBJECT, OBJECT_PUBLIC>::operator()(std::function<T(OBJECT_PUBLIC&)>&& callback) noexcept(
+  false
+) {
    return details_.MessageQueue::Ensure([this, callback = std::move(callback)]() mutable -> T {
       return callback(details_);
    });

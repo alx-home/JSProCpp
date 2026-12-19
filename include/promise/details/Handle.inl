@@ -35,10 +35,11 @@ namespace promise {
  * @brief Get the return object for this promise.
  *
  * @return Promise details reference.
+ * @throws std::bad_alloc When allocating the promise state or handle fails.
  */
 template <class T, bool WITH_RESOLVER>
 details::WPromise<T>
-Handle<T, WITH_RESOLVER>::PromiseType::get_return_object() {
+Handle<T, WITH_RESOLVER>::PromiseType::get_return_object() noexcept(false) {
    details::IPromise<T, WITH_RESOLVER> object{handle_type::from_promise(*this)};
    return details::WPromise<T>{static_cast<details::WPromise<T>&&>(object)};
 }
@@ -50,7 +51,7 @@ Handle<T, WITH_RESOLVER>::PromiseType::get_return_object() {
  */
 template <class T, bool WITH_RESOLVER>
 typename Handle<T, WITH_RESOLVER>::PromiseType::Parent*
-Handle<T, WITH_RESOLVER>::PromiseType::GetParent() const {
+Handle<T, WITH_RESOLVER>::PromiseType::GetParent() const noexcept {
    return parent_;
 }
 
@@ -98,7 +99,7 @@ Handle<T, WITH_RESOLVER>::PromiseType::InitSuspend::await_resume() const noexcep
  */
 template <class T, bool WITH_RESOLVER>
 typename Handle<T, WITH_RESOLVER>::PromiseType::InitSuspend
-Handle<T, WITH_RESOLVER>::PromiseType::initial_suspend() {
+Handle<T, WITH_RESOLVER>::PromiseType::initial_suspend() noexcept {
    assert(this->parent_);
    return {.self_ = *this->parent_};
 }
@@ -158,7 +159,7 @@ Handle<T, WITH_RESOLVER>::PromiseType::final_suspend() noexcept {
  */
 template <class T, bool WITH_RESOLVER>
 void
-Handle<T, WITH_RESOLVER>::PromiseType::unhandled_exception() {
+Handle<T, WITH_RESOLVER>::PromiseType::unhandled_exception() noexcept {
    assert(!delayed_return_);
 
    delayed_return_ = std::current_exception();
@@ -168,7 +169,7 @@ template <class T, bool WITH_RESOLVER>
 template <class FUN>
    requires(IS_PROMISE_FUNCTION<FUN>)
 details::WPromise<return_t<return_t<FUN>>>
-Handle<T, WITH_RESOLVER>::PromiseType::await_transform(FUN&& fun) {
+Handle<T, WITH_RESOLVER>::PromiseType::await_transform(FUN&& fun) noexcept(false) {
    // If the awaitable is a promise function, we create a new promise for it and
    // return it as an awaitable.
    return std::forward<FUN>(fun);
@@ -178,7 +179,7 @@ template <class T, bool WITH_RESOLVER>
 template <class FUN>
    requires(!IS_PROMISE_FUNCTION<FUN>)
 FUN&&
-Handle<T, WITH_RESOLVER>::PromiseType::await_transform(FUN&& fun) {
+Handle<T, WITH_RESOLVER>::PromiseType::await_transform(FUN&& fun) noexcept {
    // If the await_transform is not a promise function, we just forward it as a
    // normal awaitable.
    return std::forward<FUN>(fun);
@@ -190,7 +191,7 @@ Handle<T, WITH_RESOLVER>::PromiseType::await_transform(FUN&& fun) {
  * @param handle Coroutine handle to manage.
  */
 template <class T, bool WITH_RESOLVER>
-Handle<T, WITH_RESOLVER>::Handle(handle_type handle)
+Handle<T, WITH_RESOLVER>::Handle(handle_type handle) noexcept
    : handle_{std::move(handle)} {
    // `parent_` is recorded by AttachParent(), called from the derived constructor: downcasting to
    // the most-derived type while this base subobject is still being constructed is undefined
@@ -218,7 +219,7 @@ Handle<T, WITH_RESOLVER>::AttachParent() noexcept {
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
 [[nodiscard]] bool
-Handle<T, WITH_RESOLVER>::IsResolved(this SELF&& self, Lock lock) {
+Handle<T, WITH_RESOLVER>::IsResolved(this SELF&& self, Lock lock) noexcept {
    return self.ValuePromise::IsResolved(lock);
 }
 
@@ -232,17 +233,18 @@ Handle<T, WITH_RESOLVER>::IsResolved(this SELF&& self, Lock lock) {
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
 [[nodiscard]] bool
-Handle<T, WITH_RESOLVER>::IsDone(this SELF&& self, Lock lock) {
+Handle<T, WITH_RESOLVER>::IsDone(this SELF&& self, Lock lock) noexcept {
    assert(self.resolver_);
    return self.ValuePromise::IsResolved(lock) || (self.resolver_->exception_ != nullptr);
 }
 
 /**
  * @brief Wait for the promise to be resolved or rejected.
+ * @throws std::system_error When locking the promise mutex fails.
  */
 template <class T, bool WITH_RESOLVER>
 void
-Handle<T, WITH_RESOLVER>::WaitDone() {
+Handle<T, WITH_RESOLVER>::WaitDone() noexcept(false) {
    std::shared_lock lock{mutex_};
    cv_.wait(lock, [this, &lock]() constexpr {
       return this->IsDone(lock) && this->Done(lock);
@@ -254,6 +256,7 @@ Handle<T, WITH_RESOLVER>::WaitDone() {
  *
  * @param current_count Optional current use count to wait from a specific
  * point.
+ * @throws std::system_error When locking or waiting on the promise condition variable fails.
  */
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
@@ -261,7 +264,7 @@ void
 Handle<T, WITH_RESOLVER>::WaitAwaited(
   this SELF const&           self,
   std::optional<std::size_t> current_count
-) {
+) noexcept(false) {
    std::shared_lock lock{self.mutex_};
 
    auto const last_count = current_count ? *current_count : self.use_count_.load();
@@ -281,7 +284,7 @@ Handle<T, WITH_RESOLVER>::WaitAwaited(
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
 [[nodiscard]] bool
-Handle<T, WITH_RESOLVER>::IsRejected(this SELF&& self, Lock) {
+Handle<T, WITH_RESOLVER>::IsRejected(this SELF&& self, Lock) noexcept {
    assert(self.resolver_);
    return (self.resolver_->exception_ != nullptr);
 }
@@ -292,11 +295,12 @@ Handle<T, WITH_RESOLVER>::IsRejected(this SELF&& self, Lock) {
  * @param lock Active lock for thread-safe access.
  *
  * @return True if rejected.
+ * @throws std::system_error When locking the promise mutex fails.
  */
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
 [[nodiscard]] bool
-Handle<T, WITH_RESOLVER>::IsRejected(this SELF&& self) {
+Handle<T, WITH_RESOLVER>::IsRejected(this SELF&& self) noexcept(false) {
    std::shared_lock lock{self.mutex_};
    return self.IsRejected(lock);
 }
@@ -305,11 +309,12 @@ Handle<T, WITH_RESOLVER>::IsRejected(this SELF&& self) {
  * @brief Check if done.
  *
  * @return True if resolved or rejected.
+ * @throws std::system_error When locking the promise mutex fails.
  */
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
 [[nodiscard]] bool
-Handle<T, WITH_RESOLVER>::IsDone(this SELF&& self) {
+Handle<T, WITH_RESOLVER>::IsDone(this SELF&& self) noexcept(false) {
    std::shared_lock lock{self.mutex_};
    return self.IsDone(lock);
 }
@@ -318,11 +323,16 @@ Handle<T, WITH_RESOLVER>::IsDone(this SELF&& self) {
  * @brief Resume awaiters once resolved.
  *
  * @param lock Active lock for thread-safe access.
+ * @throws std::exception Any exception propagated by a resumed coroutine or registered awaiter
+ * callback.
  */
 template <class T, bool WITH_RESOLVER>
 template <class SELF>
 void
-Handle<T, WITH_RESOLVER>::OnResolved(this SELF&& self, std::unique_lock<std::shared_mutex>& lock) {
+Handle<T, WITH_RESOLVER>::OnResolved(
+  this SELF&&                          self,
+  std::unique_lock<std::shared_mutex>& lock
+) noexcept(false) {
    // If not Done, will be done on final_suspends
    if (self.Done(lock)) {
       self.cv_.notify_all();
@@ -366,10 +376,14 @@ Handle<T, WITH_RESOLVER>::OnResolved(this SELF&& self, std::unique_lock<std::sha
  * @param self Shared ownership of the promise details.
  *
  * @return Reference to promise details.
+ * @throws std::system_error When locking or waiting on the promise state fails. Exceptions thrown
+ * by an abandon/cancellation handler are swallowed internally.
  */
 template <class T, bool WITH_RESOLVER>
 details::Promise<T, WITH_RESOLVER>&
-Handle<T, WITH_RESOLVER>::Detach(std::shared_ptr<details::Promise<T, WITH_RESOLVER>>&& self) && {
+Handle<T, WITH_RESOLVER>::Detach(
+  std::shared_ptr<details::Promise<T, WITH_RESOLVER>>&& self
+) && noexcept(false) {
    assert(self);
 
    bool cancel_aware = false;
@@ -430,12 +444,12 @@ Handle<T, WITH_RESOLVER>::IsDetached() noexcept {
 
 template <class T, bool WITH_RESOLVER>
 void
-Handle<T, WITH_RESOLVER>::VDetach() && {
+Handle<T, WITH_RESOLVER>::VDetach() && noexcept {
    assert(false);
 }
 
 template <class T, bool WITH_RESOLVER>
-Handle<T, WITH_RESOLVER>::~Handle() {
+Handle<T, WITH_RESOLVER>::~Handle() noexcept {
    assert(!this->handle_);
 }
 
@@ -448,7 +462,7 @@ Handle<T, WITH_RESOLVER>::~Handle() {
  */
 template <class T, bool WITH_RESOLVER>
 [[nodiscard]] bool
-Handle<T, WITH_RESOLVER>::Done(Lock lock) const {
+Handle<T, WITH_RESOLVER>::Done(Lock lock) const noexcept {
    (void)lock;
    return handle_ == nullptr;
 }

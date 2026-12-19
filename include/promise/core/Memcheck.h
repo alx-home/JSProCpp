@@ -83,8 +83,11 @@ struct Refcount {
     * Does nothing when no registry is installed (`promise::Memcheck()` not called).
     *
     * @param ptr Pointer to the promise being tracked.
+    *
+    * @throws std::bad_alloc When registering the promise pointer fails.
+    * @throws std::system_error When locking the tracking registry fails.
     */
-   explicit Refcount(VPromise* ptr);
+   explicit Refcount(VPromise* ptr) noexcept(false);
 
    Refcount(Refcount&&) noexcept                 = delete;
    Refcount(Refcount const&) noexcept            = delete;
@@ -94,7 +97,7 @@ struct Refcount {
    /**
     * @brief Destructor that decrements the counter and removes the pointer from tracking.
     */
-   ~Refcount();
+   ~Refcount() noexcept;
 };
 #endif  // JSPROCPP_MEMCHECK
 
@@ -113,13 +116,15 @@ public:
 
    /**
     * @brief Uninstall the registry and report promises that were never destroyed.
+    *
+    * @throws std::bad_alloc When formatting the leak report fails.
     */
-   ~Check();
+   ~Check() noexcept(false);
 
-   Check(Check&&) noexcept            = delete;
-   Check(Check const&)                = delete;
-   Check& operator=(Check&&) noexcept = delete;
-   Check& operator=(Check const&)     = delete;
+   Check(Check&&) noexcept                 = delete;
+   Check(Check const&) noexcept            = delete;
+   Check& operator=(Check&&) noexcept      = delete;
+   Check& operator=(Check const&) noexcept = delete;
 
 private:
    /** @brief Registry installed while this guard is alive. */
@@ -137,7 +142,7 @@ private:
  *
  * @return Scope guard that checks for memory leaks on destruction.
  */
-[[nodiscard]] mmchk::Check Memcheck();
+[[nodiscard]] mmchk::Check Memcheck() noexcept;
 #endif  // JSPROCPP_MEMCHECK
 
 }  // namespace promise

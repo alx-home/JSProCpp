@@ -53,9 +53,11 @@ struct Exception : std::runtime_error {
  * @param promise Promises to await.
  *
  * @return Tuple of resolved values (std::nullopt_t for void).
+ * @throws std::bad_alloc When allocating a promise or the result container fails.
+ * @throws std::exception Any exception propagated by an input promise or its resolved value.
  */
 template <class... PROMISE>
-constexpr auto All(PROMISE&&... promise);
+constexpr auto All(PROMISE&&... promise) noexcept(false);
 
 namespace details {
 /**

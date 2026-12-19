@@ -43,7 +43,7 @@ private:
     *
     * @param impl Callback invoked on reject.
     */
-   Reject(std::move_only_function<bool(std::exception_ptr)> impl);
+   Reject(std::move_only_function<bool(std::exception_ptr)> impl) noexcept;
 
 public:
    /**
@@ -52,8 +52,12 @@ public:
     * @param impl Callback invoked when rejecting.
     *
     * @return Shared reject handle.
+    *
+    * @throws std::bad_alloc When the handle cannot be allocated.
     */
-   static std::shared_ptr<Reject> Create(std::move_only_function<bool(std::exception_ptr)> impl);
+   static std::shared_ptr<Reject> Create(
+     std::move_only_function<bool(std::exception_ptr)> impl
+   ) noexcept(false);
 
    /**
     * @brief Reject the promise with an exception.
@@ -62,8 +66,10 @@ public:
     *
     * @return True if this call rejected the promise, false if it was already
     * rejected.
+    *
+    * @throws std::exception Any exception propagated by the stored reject callback.
     */
-   bool operator()(std::exception_ptr exception) const;
+   bool operator()(std::exception_ptr exception) const noexcept(false);
 
    /**
     * @brief Reject the promise with an exception of type EXCEPTION.
@@ -74,9 +80,12 @@ public:
     *
     * @return True if this call rejected the promise, false if it was already
     * rejected.
+    *
+    * @throws std::bad_alloc When capturing the exception object fails.
+    * @throws std::exception Any exception propagated by the stored reject callback.
     */
    template <class EXCEPTION>
-   bool operator()(EXCEPTION&& exception) const;
+   bool operator()(EXCEPTION&& exception) const noexcept(false);
 
    /**
     * @brief Reject the promise with an exception of type EXCEPTION constructed
@@ -89,16 +98,20 @@ public:
     *
     * @return True if this call rejected the promise, false if it was already
     * rejected.
+    *
+    * @throws std::bad_alloc When constructing or capturing the exception fails.
+    * @throws std::exception Any exception thrown by the EXCEPTION constructor or propagated by
+    *         the stored reject callback.
     */
    template <class EXCEPTION, class... ARGS>
-   bool Apply(ARGS&&... args) const;
+   bool Apply(ARGS&&... args) const noexcept(false);
 
    /**
     * @brief Check whether this rejector can still reject.
     *
     * @return True if already rejected, false otherwise.
     */
-   operator bool() const;
+   operator bool() const noexcept;
 
 private:
    mutable std::move_only_function<bool(std::exception_ptr)> impl_;

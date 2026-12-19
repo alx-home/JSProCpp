@@ -39,10 +39,11 @@ namespace promise::details {
  * @brief Constructor for the Promise class.
  *
  * @param handle Coroutine handle to manage.
+ * @throws std::bad_alloc When memory-tracking registration fails (JSPROCPP_MEMCHECK builds).
  */
 
 template <class T, bool WITH_RESOLVER>
-Promise<T, WITH_RESOLVER>::Promise(handle_type handle)
+Promise<T, WITH_RESOLVER>::Promise(handle_type handle) noexcept(false)
    : Handle<T, WITH_RESOLVER>(std::move(handle))
 //
 #ifdef JSPROCPP_MEMCHECK
@@ -62,7 +63,7 @@ Promise<T, WITH_RESOLVER>::NeedsStart() const noexcept {
 
 template <class T, bool WITH_RESOLVER>
 void
-Promise<T, WITH_RESOLVER>::EnsureStarted() {
+Promise<T, WITH_RESOLVER>::EnsureStarted() noexcept(false) {
    {
       std::unique_lock lock{this->mutex_};
       if (this->resolver_) {
@@ -85,7 +86,7 @@ void
 Promise<T, WITH_RESOLVER>::AttachAndStart(
   std::shared_ptr<Resolver<T>> resolver,
   std::unique_ptr<Function>    function
-) {
+) noexcept(false) {
    resolver->promise_ = this->shared_from_this();
    this->resolver_    = std::move(resolver);
    this->function_    = std::move(function);
@@ -99,7 +100,7 @@ Promise<T, WITH_RESOLVER>::AttachAndStart(
  * unresolved promises are detected in debug mode.
  */
 template <class T, bool WITH_RESOLVER>
-Promise<T, WITH_RESOLVER>::~Promise() {
+Promise<T, WITH_RESOLVER>::~Promise() noexcept {
    if (this->handle_) {
       assert(this->self_owned_);
    }
@@ -114,10 +115,11 @@ Promise<T, WITH_RESOLVER>::~Promise() {
  * @brief Check if the promise can resume immediately.
  *
  * @return True if ready to resume.
+ * @throws std::system_error When locking the promise mutex fails.
  */
 template <class T, bool WITH_RESOLVER>
 bool
-Promise<T, WITH_RESOLVER>::await_ready() {
+Promise<T, WITH_RESOLVER>::await_ready() noexcept(false) {
    std::shared_lock lock{this->mutex_};
    return this->IsDone(lock);
 }
@@ -126,11 +128,13 @@ Promise<T, WITH_RESOLVER>::await_ready() {
  * @brief Suspend the coroutine and register continuation.
  *
  * @param h Awaiting coroutine handle.
+ * @throws std::system_error When locking the promise mutex fails.
+ * @throws std::bad_alloc When registering the continuation fails.
  */
 
 template <class T, bool WITH_RESOLVER>
 bool
-Promise<T, WITH_RESOLVER>::await_suspend(std::coroutine_handle<> h) {
+Promise<T, WITH_RESOLVER>::await_suspend(std::coroutine_handle<> h) noexcept(false) {
    std::unique_lock lock{this->mutex_};
 
    if (this->IsDone(lock)) {
@@ -196,12 +200,13 @@ Promise<T, WITH_RESOLVER>::await_resume() noexcept(false) {
 
 /**
  * @brief Start a resolver-less promise.
+ * @throws std::exception Any exception propagated while starting the coroutine.
  */
 template <class T, bool WITH_RESOLVER>
 template <class...>
    requires(!WITH_RESOLVER)
 void
-Promise<T, WITH_RESOLVER>::operator()() {
+Promise<T, WITH_RESOLVER>::operator()() noexcept(false) {
    return this->handle_();
 }
 
@@ -209,12 +214,14 @@ Promise<T, WITH_RESOLVER>::operator()() {
  * @brief Start a resolver-style promise with a resolver.
  *
  * @param resolver Resolver to drive the promise.
+ * @throws std::exception Any exception propagated while attaching the resolver or starting the
+ * coroutine.
  */
 template <class T, bool WITH_RESOLVER>
 template <class...>
    requires(WITH_RESOLVER)
 void
-Promise<T, WITH_RESOLVER>::operator()(std::unique_ptr<Resolver<T>>&& resolver) {
+Promise<T, WITH_RESOLVER>::operator()(std::unique_ptr<Resolver<T>>&& resolver) noexcept(false) {
    assert(!this->resolver_);
    this->resolver_ = std::move(resolver);
 
@@ -233,7 +240,7 @@ Promise<T, WITH_RESOLVER>::operator()(std::unique_ptr<Resolver<T>>&& resolver) {
 
 template <class T, bool WITH_RESOLVER>
 [[nodiscard]] std::exception_ptr const&
-Promise<T, WITH_RESOLVER>::GetException(Lock lock) const {
+Promise<T, WITH_RESOLVER>::GetException(Lock lock) const noexcept {
    (void)lock;
    assert(this->resolver_);
    return this->resolver_->exception_;
@@ -244,10 +251,11 @@ Promise<T, WITH_RESOLVER>::GetException(Lock lock) const {
  *
  * @param h Awaiting coroutine handle.
  * @param lock Active lock for thread-safe access.
+ * @throws std::bad_alloc When storing the awaiter fails.
  */
 template <class T, bool WITH_RESOLVER>
 void
-Promise<T, WITH_RESOLVER>::Await(std::coroutine_handle<> h, UniqueLock lock) {
+Promise<T, WITH_RESOLVER>::Await(std::coroutine_handle<> h, UniqueLock lock) noexcept(false) {
    (void)lock;
    ++use_count_;
    this->cv_.notify_all();
@@ -269,10 +277,14 @@ Promise<T, WITH_RESOLVER>::Await(std::coroutine_handle<> h, UniqueLock lock) {
  * @param lock Active lock for thread-safe access.
  *
  * @return ID of the registered function.
+ * @throws std::bad_alloc When storing the awaiter fails.
+ * @throws std::exception When moving the awaiter function fails.
  */
 template <class T, bool WITH_RESOLVER>
 std::size_t
-Promise<T, WITH_RESOLVER>::Await(std::move_only_function<void()> fun, UniqueLock lock) {
+Promise<T, WITH_RESOLVER>::Await(std::move_only_function<void()> fun, UniqueLock lock) noexcept(
+  false
+) {
    (void)lock;
    auto const id = ++use_count_;
    this->cv_.notify_all();
@@ -295,10 +307,11 @@ Promise<T, WITH_RESOLVER>::Await(std::move_only_function<void()> fun, UniqueLock
  * @param lock Active lock for thread-safe access.
  *
  * @return True if the function was unregistered.
+ * @throws std::exception When moving the remaining awaiter entries fails while erasing.
  */
 template <class T, bool WITH_RESOLVER>
 bool
-Promise<T, WITH_RESOLVER>::UnAwait(std::size_t id, UniqueLock lock) {
+Promise<T, WITH_RESOLVER>::UnAwait(std::size_t id, UniqueLock lock) noexcept(false) {
    (void)lock;
    auto const it = std::ranges::find_if(awaiters_, [id](auto const& f) constexpr {
       if (std::holds_alternative<AwaitFunction>(f)) {
@@ -316,10 +329,13 @@ Promise<T, WITH_RESOLVER>::UnAwait(std::size_t id, UniqueLock lock) {
 
 /**
  * @brief Record that the last external handle is gone while this promise is still pending.
+ * @throws std::system_error When locking the promise mutex fails.
  */
 template <class T, bool WITH_RESOLVER>
 void
-Promise<T, WITH_RESOLVER>::SetAbandonHandler(std::move_only_function<void(bool)> handler) {
+Promise<T, WITH_RESOLVER>::SetAbandonHandler(std::move_only_function<void(bool)> handler) noexcept(
+  false
+) {
    std::unique_lock lock{this->mutex_};
    abandon_handler_ = std::move(handler);
 }
@@ -422,10 +438,11 @@ Promise<T, WITH_RESOLVER>::RetainIfAwaited() noexcept {
  * @brief Get the number of awaiters currently waiting on this promise.
  *
  * @return Number of awaiters.
+ * @throws std::system_error When locking the promise mutex fails.
  */
 template <class T, bool WITH_RESOLVER>
 [[nodiscard]] std::size_t
-Promise<T, WITH_RESOLVER>::Awaiters() const {
+Promise<T, WITH_RESOLVER>::Awaiters() const noexcept(false) {
    std::shared_lock lock{this->mutex_};
    return this->awaiters_.size();
 }
@@ -451,11 +468,14 @@ Promise<T, WITH_RESOLVER>::UseCount() const noexcept {
  * @param args Arguments forwarded to the continuation.
  *
  * @return Chained promise.
+ * @throws std::bad_alloc When allocating the chained promise or its state fails.
+ * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+ * propagated from the stored rejection.
  */
 template <class T, bool WITH_RESOLVER>
 template <class FUN, class... ARGS>
 [[nodiscard]] constexpr ThenReturn<FUN>
-Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & {
+Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Then std::move_only_function shall have been explicitly specified."
@@ -636,11 +656,18 @@ Promise<T, WITH_RESOLVER>::Then(FUN&& func, ARGS&&... args) & {
  * @param args Arguments forwarded to the continuation.
  *
  * @return Chained promise.
+ * @throws std::bad_alloc When allocating the chained promise or its state fails.
+ * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+ * propagated from the stored rejection.
  */
 template <class T, bool WITH_RESOLVER>
 template <class FUN, class... ARGS>
 [[nodiscard]] constexpr ThenReturn<FUN>
-Promise<T, WITH_RESOLVER>::Then(std::shared_ptr<Promise>&& self, FUN&& func, ARGS&&... args) && {
+Promise<T, WITH_RESOLVER>::Then(
+  std::shared_ptr<Promise>&& self,
+  FUN&&                      func,
+  ARGS&&... args
+) && noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Then std::move_only_function shall have been explicitly specified."
@@ -663,11 +690,14 @@ Promise<T, WITH_RESOLVER>::Then(std::shared_ptr<Promise>&& self, FUN&& func, ARG
  * @param args Arguments forwarded to the continuation.
  *
  * @return Chained promise.
+ * @throws std::bad_alloc When allocating the chained promise or its state fails.
+ * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+ * propagated from the stored rejection.
  */
 template <class T, bool WITH_RESOLVER>
 template <class FUN, class... ARGS>
 [[nodiscard]] constexpr CatchReturn<T, FUN>
-Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & {
+Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Catch std::move_only_function shall have been explicitly specified."
@@ -877,11 +907,18 @@ Promise<T, WITH_RESOLVER>::Catch(FUN&& func, ARGS&&... args) & {
  * @param args Arguments forwarded to the continuation.
  *
  * @return Chained promise.
+ * @throws std::bad_alloc When allocating the chained promise or its state fails.
+ * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+ * propagated from the stored rejection.
  */
 template <class T, bool WITH_RESOLVER>
 template <class FUN, class... ARGS>
 [[nodiscard]] constexpr CatchReturn<T, FUN>
-Promise<T, WITH_RESOLVER>::Catch(std::shared_ptr<Promise>&& self, FUN&& func, ARGS&&... args) && {
+Promise<T, WITH_RESOLVER>::Catch(
+  std::shared_ptr<Promise>&& self,
+  FUN&&                      func,
+  ARGS&&... args
+) && noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Catch std::move_only_function shall have been explicitly specified."
@@ -903,11 +940,14 @@ Promise<T, WITH_RESOLVER>::Catch(std::shared_ptr<Promise>&& self, FUN&& func, AR
  * @param func Continuation to invoke after resolve or reject.
  *
  * @return Chained promise.
+ * @throws std::bad_alloc When allocating the chained promise or its state fails.
+ * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+ * propagated from the stored rejection.
  */
 template <class T, bool WITH_RESOLVER>
 template <class FUN, class... ARGS>
 [[nodiscard]] constexpr FinallyReturn<T>
-Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & {
+Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Finally std::move_only_function shall have been explicitly specified."
@@ -1056,11 +1096,14 @@ Promise<T, WITH_RESOLVER>::Finally(FUN&& func) & {
  * @param func Continuation to invoke after resolve or reject.
  *
  * @return Chained promise.
+ * @throws std::bad_alloc When allocating the chained promise or its state fails.
+ * @throws std::exception Any exception thrown by the continuation, by the awaited operation, or
+ * propagated from the stored rejection.
  */
 template <class T, bool WITH_RESOLVER>
 template <class FUN>
 [[nodiscard]] constexpr FinallyReturn<T>
-Promise<T, WITH_RESOLVER>::Finally(std::shared_ptr<Promise>&& self, FUN&& func) && {
+Promise<T, WITH_RESOLVER>::Finally(std::shared_ptr<Promise>&& self, FUN&& func) && noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Finally std::move_only_function shall have been explicitly specified."
@@ -1083,6 +1126,8 @@ Promise<T, WITH_RESOLVER>::Finally(std::shared_ptr<Promise>&& self, FUN&& func) 
  * @param reject Rejecter for the race promise.
  *
  * @return Chained promise.
+ * @throws std::bad_alloc When registering the race continuation fails.
+ * @throws std::exception Any exception thrown while registering or invoking the race continuation.
  */
 template <class T, bool WITH_RESOLVER>
 template <class T2>
@@ -1091,7 +1136,7 @@ Promise<T, WITH_RESOLVER>::Race(
   WPromise<T2>&&                               race_promise,
   std::shared_ptr<promise::Resolve<T2>> const& resolve,
   std::shared_ptr<promise::Reject> const&      reject
-) & {
+) & noexcept(false) {
    if (race_promise.Done()) {
       {
          std::unique_lock lock{this->mutex_};
@@ -1155,6 +1200,8 @@ Promise<T, WITH_RESOLVER>::Race(
  * @param reject Rejecter for the race promise.
  *
  * @return Chained promise.
+ * @throws std::bad_alloc When registering the race continuation fails.
+ * @throws std::exception Any exception thrown while registering or invoking the race continuation.
  */
 template <class T, bool WITH_RESOLVER>
 template <class T2>
@@ -1164,7 +1211,7 @@ Promise<T, WITH_RESOLVER>::Race(
   WPromise<T2>&&                               race_promise,
   std::shared_ptr<promise::Resolve<T2>> const& resolve,
   std::shared_ptr<promise::Reject> const&      reject
-) && {
+) && noexcept(false) {
    assert(self);
    ScopeExit _{[&]() {
       std::move(*this).Detach(std::move(self));
@@ -1180,10 +1227,11 @@ Promise<T, WITH_RESOLVER>::Race(
  * @param args Constructor args for the resolved value (if any).
  *
  * @return Resolved promise.
+ * @throws std::bad_alloc When allocating the promise state or handles fails.
  */
 template <class T, bool WITH_RESOLVER>
 constexpr std::tuple<details::WPromise<T>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
-Promise<T, WITH_RESOLVER>::Create() {
+Promise<T, WITH_RESOLVER>::Create() noexcept(false) {
    if constexpr (WITH_RESOLVER) {
       using PromisePtr = std::shared_ptr<Promise<T, WITH_RESOLVER>>;
 
@@ -1212,11 +1260,14 @@ Promise<T, WITH_RESOLVER>::Create() {
  * @param args Constructor args for the resolved value (if any).
  *
  * @return Resolved promise.
+ * @throws std::bad_alloc When allocating the promise state or handles fails.
+ * @throws std::exception Any exception thrown while constructing the resolved value or while
+ * running resolution callbacks.
  */
 template <class T, bool WITH_RESOLVER>
 template <class... ARGS>
 constexpr WPromise<T>
-Promise<T, WITH_RESOLVER>::Resolve(ARGS&&... args) {
+Promise<T, WITH_RESOLVER>::Resolve(ARGS&&... args) noexcept(false) {
    auto [promise, resolve, _] = Promise<T, true>::Create();
    (*resolve)(std::forward<ARGS>(args)...);
    return std::move(promise);
@@ -1230,11 +1281,14 @@ Promise<T, WITH_RESOLVER>::Resolve(ARGS&&... args) {
  * @param args Constructor args for the rejection value (if any).
  *
  * @return Rejected promise.
+ * @throws std::bad_alloc When allocating the promise state, exception, or handles fails.
+ * @throws std::exception Any exception thrown while constructing the rejection exception or running
+ * rejection callbacks.
  */
 template <class T, bool WITH_RESOLVER>
 template <class... ARGS>
 constexpr WPromise<T>
-Promise<T, WITH_RESOLVER>::Reject(ARGS&&... args) {
+Promise<T, WITH_RESOLVER>::Reject(ARGS&&... args) noexcept(false) {
    auto [promise, _, reject] = Promise<T, true>::Create();
    (*reject)(std::forward<ARGS>(args)...);
    return std::move(promise);
@@ -1249,11 +1303,14 @@ Promise<T, WITH_RESOLVER>::Reject(ARGS&&... args) {
  * @param args Constructor args for the rejection value (if any).
  *
  * @return Rejected promise.
+ * @throws std::bad_alloc When allocating the promise state, exception, or handles fails.
+ * @throws std::exception Any exception thrown while constructing the rejection exception or running
+ * rejection callbacks.
  */
 template <class T, bool WITH_RESOLVER>
 template <class EXCEPTION, class... ARGS>
 constexpr WPromise<T>
-Promise<T, WITH_RESOLVER>::Reject(ARGS&&... args) {
+Promise<T, WITH_RESOLVER>::Reject(ARGS&&... args) noexcept(false) {
    auto [promise, _, reject] = Promise<T, true>::Create();
    (*reject)(std::make_exception_ptr(EXCEPTION(std::forward<ARGS>(args)...)));
    return std::move(promise);
@@ -1271,6 +1328,8 @@ Promise<T, WITH_RESOLVER>::Reject(ARGS&&... args) {
  * @param args Arguments forwarded to the callable.
  *
  * @return Promise or tuple when RPROMISE is true.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class T, bool WITH_RESOLVER>
 template <bool RPROMISE, class FUN, class... ARGS>
@@ -1284,7 +1343,7 @@ constexpr std::conditional_t<
     std::shared_ptr<promise::Resolve<T>>,
     std::shared_ptr<promise::Reject>>,
   details::WPromise<T>>
-Promise<T, WITH_RESOLVER>::Create(FUN&& func, ARGS&&... args) {
+Promise<T, WITH_RESOLVER>::Create(FUN&& func, ARGS&&... args) noexcept(false) {
    // Normalize lambdas and functors into a single type to reduce instantiations
 
    if constexpr (!IS_FUNCTION<FUN> && function_constructible<FUN>) {
@@ -1321,6 +1380,8 @@ Promise<T, WITH_RESOLVER>::Create(FUN&& func, ARGS&&... args) {
  * @param args Arguments forwarded to the callable.
  *
  * @return Promise or tuple when RPROMISE is true.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class T, bool WITH_RESOLVER>
 template <bool RPROMISE, class FUN, class... ARGS>
@@ -1334,7 +1395,7 @@ constexpr std::conditional_t<
     std::shared_ptr<promise::Resolve<T>>,
     std::shared_ptr<promise::Reject>>,
   details::WPromise<T>>
-Promise<T, WITH_RESOLVER>::CreateImpl(FUN&& func, ARGS&&... args) {
+Promise<T, WITH_RESOLVER>::CreateImpl(FUN&& func, ARGS&&... args) noexcept(false) {
    static_assert(
      !function_constructible<FUN> || IS_FUNCTION<FUN>,
      "Create std::move_only_function shall have been explicitly specified."
@@ -1348,8 +1409,10 @@ Promise<T, WITH_RESOLVER>::CreateImpl(FUN&& func, ARGS&&... args) {
       /**
        * @brief Construct a function holder from an rvalue callable.
        * @param value Callable to store.
+       * @throws std::bad_alloc When allocating the wrapped callable fails.
+       * @throws std::exception When moving the callable fails.
        */
-      explicit FunctionImpl(std::remove_cvref_t<FUN>&& value)
+      explicit FunctionImpl(std::remove_cvref_t<FUN>&& value) noexcept(false)
          : func_(std::move(value)) {}
 
       mutable std::remove_cvref_t<FUN>     func_;

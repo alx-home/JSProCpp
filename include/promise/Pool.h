@@ -49,8 +49,13 @@ public:
    /** @brief Time-point type used for absolute scheduling in Dispatch calls. */
    using time_point = typename ::Pool<false, SIZE>::time_point;
 
-   /** @brief Construct a pool with a name prefix used for worker threads. */
-   explicit Pool(std::string_view thread_name)
+   /** @brief Construct a pool with a name prefix used for worker threads.
+    *
+    * @param thread_name Name prefix used when naming the worker threads.
+    * @throws std::bad_alloc When allocating the pool's name or queue fails.
+    * @throws std::system_error When a worker thread cannot be started.
+    */
+   explicit Pool(std::string_view thread_name) noexcept(false)
       : ::Pool<false, SIZE>{thread_name} {}
 
    using ::Pool<false, SIZE>::Stop;
@@ -65,6 +70,8 @@ public:
     * executes as soon as possible.
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
+    * @throws std::bad_alloc When allocating the callable wrapper or the returned promise fails.
+    * @throws std::exception When moving the callable fails.
     */
    template <class FUN>
       requires(promise::weak_function_constructible<FUN>)
@@ -72,7 +79,7 @@ public:
      FUN&& func,
      typename std::optional<std::variant<typename Pool::time_point, typename Pool::duration>>
        until = std::nullopt
-   ) const {
+   ) const noexcept(false) {
       auto dispatch = [this, func = std::forward<FUN>(func)](
                         std::optional<typename Pool::time_point> until
                       ) constexpr mutable {
@@ -114,10 +121,12 @@ public:
     * provided, executes as soon as possible.
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
+    * @throws std::bad_alloc When allocating the promise state or queued task fails.
+    * @throws std::exception When moving the task into the queue fails.
     */
    [[nodiscard]] Promise<void> Dispatch(
      std::optional<typename Pool::time_point> until = std::nullopt
-   ) const {
+   ) const noexcept(false) {
       auto [promise, resolve, reject] = Promise<void>::Create();
       // Watch the state across the wait without owning a second promise handle: the returned
       // handle is the only counted handle, so dropping it is what wakes the worker below.
@@ -149,8 +158,10 @@ public:
     * @param delay Delay after which the function should be executed.
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
+    * @throws std::bad_alloc When allocating the promise state or queued task fails.
+    * @throws std::exception When moving the task into the queue fails.
     */
-   [[nodiscard]] Promise<void> Dispatch(typename Pool::duration delay) const {
+   [[nodiscard]] Promise<void> Dispatch(typename Pool::duration delay) const noexcept(false) {
       return Dispatch(steady_clock::now() + delay);
    };
 
@@ -164,12 +175,14 @@ private:
     * executes as soon as possible.
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
+    * @throws std::bad_alloc When allocating the promise state or queued task fails.
+    * @throws std::exception When moving the task into the queue fails.
     */
    template <class RETURN>
    [[nodiscard]] Promise<RETURN> DispatchImpl(
      std::move_only_function<RETURN()>&&      func,
      std::optional<typename Pool::time_point> until = std::nullopt
-   ) const {
+   ) const noexcept(false) {
       auto [promise, resolve, reject] = Promise<RETURN>::Create();
       if (
         auto [dispatched, func2] = ::Pool<false, SIZE>::Dispatch(
@@ -207,12 +220,14 @@ private:
     * executes as soon as possible.
     * @return Promise that resolves with the function's return value or rejects if the queue is
     * stopped.
+    * @throws std::bad_alloc When allocating the promise state or queued task fails.
+    * @throws std::exception When moving the task into the queue fails.
     */
    template <class RETURN>
    [[nodiscard]] auto DispatchImpl(
      std::move_only_function<void(Resolve<RETURN> const&, Reject const&)>&& func,
      std::optional<typename Pool::time_point>                               until = std::nullopt
-   ) const {
+   ) const noexcept(false) {
       auto [promise, resolve, reject] = Promise<RETURN>::Create();
       if (
         auto [dispatched, func2] = ::Pool<false, SIZE>::Dispatch(

@@ -30,16 +30,17 @@ namespace promise {
  *
  * @param impl Function invoked with the rejection exception.
  */
-Reject::Reject(std::move_only_function<bool(std::exception_ptr)> impl)
+Reject::Reject(std::move_only_function<bool(std::exception_ptr)> impl) noexcept
    : impl_(std::move(impl)) {}
 
 /** @brief Rejects once with the provided exception.
  *
  * @param exception Exception payload to forward to the reject implementation.
  * @return true when this call performed the rejection, false if already rejected.
+ * @throws std::exception Any exception propagated by the stored reject callback.
  */
 bool
-Reject::operator()(std::exception_ptr exception) const {
+Reject::operator()(std::exception_ptr exception) const noexcept(false) {
    if (!rejected_.exchange(true)) {
       return impl_(std::move(exception));
    }
@@ -52,7 +53,7 @@ Reject::operator()(std::exception_ptr exception) const {
  * @return true when a rejection has been recorded.
  */
 Reject::
-operator bool() const {
+operator bool() const noexcept {
    return rejected_;
 }
 

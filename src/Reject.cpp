@@ -37,11 +37,13 @@ namespace promise {
  * @param impl Move-only callback invoked when rejection is applied.
  *
  * @return Shared Reject instance owning the callback.
+ * @throws std::bad_alloc When allocating the shared Reject handle fails.
  */
 std::shared_ptr<Reject>
-Reject::Create(std::move_only_function<bool(std::exception_ptr)> impl) {
+Reject::Create(std::move_only_function<bool(std::exception_ptr)> impl) noexcept(false) {
+   /** @brief Helper enabling std::make_shared on the protected Reject constructor. */
    struct MakeSharedEnabler : public Reject {
-      MakeSharedEnabler(std::move_only_function<bool(std::exception_ptr)> impl)
+      MakeSharedEnabler(std::move_only_function<bool(std::exception_ptr)> impl) noexcept
          : Reject(std::move(impl)) {}
    };
    return std::make_shared<MakeSharedEnabler>(std::move(impl));

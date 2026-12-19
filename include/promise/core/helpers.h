@@ -42,11 +42,13 @@ class Reject;
  * @param args Arguments forwarded to the callable.
  *
  * @return Constructed promise.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(promise::IS_FUNCTION<FUN> && promise::IS_PROMISE_FUNCTION<FUN>)
 [[nodiscard("Either store this promise or call Detach()")]] constexpr auto
-MakePromise(FUN&& func, ARGS&&... args);
+MakePromise(FUN&& func, ARGS&&... args) noexcept(false);
 
 /**
  * @brief Build a Create Promise from a std::move_only_function.
@@ -55,11 +57,13 @@ MakePromise(FUN&& func, ARGS&&... args);
  * @param args Arguments forwarded to the callable.
  *
  * @return Constructed promise.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(promise::IS_FUNCTION<FUN> && !promise::IS_PROMISE_FUNCTION<FUN>)
 [[nodiscard("Either store this promise or call Detach()")]] constexpr auto
-MakePromise(FUN&& func, ARGS&&... args);
+MakePromise(FUN&& func, ARGS&&... args) noexcept(false);
 
 /**
  * @brief Build a Promise from a generic callable.
@@ -70,11 +74,13 @@ MakePromise(FUN&& func, ARGS&&... args);
  * @param args Arguments forwarded to the callable.
  *
  * @return Constructed promise.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(!promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>)
 [[nodiscard("Either store this promise or call Detach()")]] constexpr auto
-MakePromise(FUN&& func, ARGS&&... args);
+MakePromise(FUN&& func, ARGS&&... args) noexcept(false);
 
 /**
  * @brief Build a resolver-style Promise from a std::move_only_function.
@@ -85,10 +91,12 @@ MakePromise(FUN&& func, ARGS&&... args);
  * @param args Arguments forwarded to the callable (after resolver args).
  *
  * @return Constructed resolver-style promise.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(promise::IS_FUNCTION<FUN>)
-[[nodiscard]] constexpr auto MakeRPromise(FUN&& func, ARGS&&... args);
+[[nodiscard]] constexpr auto MakeRPromise(FUN&& func, ARGS&&... args) noexcept(false);
 
 /**
  * @brief Build a resolver-style Promise from a generic callable.
@@ -99,13 +107,15 @@ template <class FUN, class... ARGS>
  * @param args Arguments forwarded to the callable (after resolver args).
  *
  * @return Constructed resolver-style promise.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(
      !promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>
      && promise::WITH_RESOLVER<FUN>
    )
-[[nodiscard]] constexpr auto MakeRPromise(FUN&& func, ARGS&&... args);
+[[nodiscard]] constexpr auto MakeRPromise(FUN&& func, ARGS&&... args) noexcept(false);
 
 /**
  * @brief Reject a promise with a constructed exception.
@@ -119,9 +129,13 @@ template <class FUN, class... ARGS>
  * @return True if rejected, false if already rejected.
  *
  * @warning When RELAXED is false, a double reject throws.
+ * @throws std::bad_alloc When constructing or capturing the exception fails.
+ * @throws std::exception Any exception thrown by the EXCEPTION constructor or propagated by the
+ * reject callback.
+ * @throws promise::Exception When RELAXED is false and the promise was already rejected.
  */
 template <class EXCEPTION, bool RELAXED = true, class... ARGS>
-bool MakeReject(promise::Reject const& reject, ARGS&&... args);
+bool MakeReject(promise::Reject const& reject, ARGS&&... args) noexcept(false);
 
 namespace promise {
 /**
@@ -130,8 +144,9 @@ namespace promise {
  * @tparam T Promise value type.
  *
  * @return Tuple of (promise, resolve handle, reject handle).
+ * @throws std::bad_alloc When allocating the promise state or handles fails.
  */
 template <class T>
 constexpr std::tuple<details::WPromise<T>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
-Create();
+Create() noexcept(false);
 }  // namespace promise

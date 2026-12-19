@@ -36,20 +36,22 @@ namespace promise {
  */
 template <class T>
    requires(!std::is_void_v<T>)
-Resolve<T>::Resolve(std::shared_ptr<Resolver<T>> resolver)
+Resolve<T>::Resolve(std::shared_ptr<Resolver<T>> resolver) noexcept
    : resolver_(std::move(resolver)) {}
 
 /**
  * @brief Resolve the promise with a value.
  * @param value Value to resolve with.
  * @return True if this call resolved the promise, false if it was already resolved.
+ * @throws std::exception Any exception thrown while converting/storing the value or propagated by
+ * resumed continuations (including std::bad_alloc).
  */
 template <class T>
    requires(!std::is_void_v<T>)
 template <class T2>
    requires(std::convertible_to<T2, T>)
 bool
-Resolve<T>::operator()(T2&& value) const {
+Resolve<T>::operator()(T2&& value) const noexcept(false) {
    return resolver_->Resolve(std::forward<T2>(value));
 }
 
@@ -60,16 +62,17 @@ Resolve<T>::operator()(T2&& value) const {
 template <class T>
    requires(!std::is_void_v<T>)
 Resolve<T>::
-operator bool() const {
+operator bool() const noexcept {
    return resolver_->Done();
 }
 
 template <class T>
    requires(!std::is_void_v<T>)
 std::shared_ptr<Resolve<T>>
-Resolve<T>::Create(std::shared_ptr<Resolver<T>> resolver) {
+Resolve<T>::Create(std::shared_ptr<Resolver<T>> resolver) noexcept(false) {
+   /** @brief Helper enabling std::make_shared on the protected Resolve constructor. */
    struct MakeSharedEnabler : public Resolve<T> {
-      MakeSharedEnabler(std::shared_ptr<Resolver<T>> resolver)
+      MakeSharedEnabler(std::shared_ptr<Resolver<T>> resolver) noexcept
          : Resolve<T>(std::move(resolver)) {}
    };
    return std::make_shared<MakeSharedEnabler>(std::move(resolver));

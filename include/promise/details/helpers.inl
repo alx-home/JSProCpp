@@ -48,11 +48,13 @@ SOFTWARE.
  * @param args Arguments forwarded to the callable.
  *
  * @return Constructed promise.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(!promise::IS_FUNCTION<FUN> && promise::weak_function_constructible<FUN>)
 constexpr auto
-MakePromise(FUN&& func, ARGS&&... args) {
+MakePromise(FUN&& func, ARGS&&... args) noexcept(false) {
    return MakePromise(
      std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
      std::forward<ARGS>(args)...
@@ -67,10 +69,14 @@ MakePromise(FUN&& func, ARGS&&... args) {
  *
  * @return True if rejected, false if already rejected.
  * @warning When RELAXED is false, a double reject throws.
+ * @throws std::bad_alloc When constructing or capturing the exception fails.
+ * @throws std::exception Any exception thrown by the EXCEPTION constructor or propagated by the
+ * stored reject callback.
+ * @throws promise::Exception When RELAXED is false and the promise was already rejected.
  */
 template <class EXCEPTION, bool RELAXED, class... ARGS>
 bool
-MakeReject(promise::Reject const& reject, ARGS&&... args) {
+MakeReject(promise::Reject const& reject, ARGS&&... args) noexcept(false) {
    if (!reject.Apply<EXCEPTION>(std::forward<ARGS>(args)...)) {
       if constexpr (!RELAXED) {
          throw promise::Exception("Promise Already rejected !");
@@ -89,10 +95,12 @@ namespace details {
  * @param promise Promises to await.
  *
  * @return Tuple of non void resolved values.
+ * @throws std::bad_alloc When allocating a promise or the result container fails.
+ * @throws std::exception Any exception propagated by an input promise or its resolved value.
  */
 template <class... PROMISE>
 constexpr auto
-All(PROMISE&&... promise) {
+All(PROMISE&&... promise) noexcept(false) {
    using RETURN = decltype(std::tuple_cat(
      std::declval<std::conditional_t<
        std::is_void_v<return_t<PROMISE>>,
@@ -132,7 +140,7 @@ template <class CONTAINER>
      && requires(CONTAINER c) { c.size(); }
    )
 constexpr auto
-All(CONTAINER&& promises) {
+All(CONTAINER&& promises) noexcept(false) {
    using RETURN = return_t<typename std::remove_cvref_t<CONTAINER>::value_type>;
 
    if constexpr (std::is_void_v<RETURN>) {
@@ -170,10 +178,12 @@ All(CONTAINER&& promises) {
  * @param promise Promises to await.
  *
  * @return Tuple of non void resolved values.
+ * @throws std::bad_alloc When allocating a promise or the result container fails.
+ * @throws std::exception Any exception propagated by an input promise or its resolved value.
  */
 template <class... PROMISE>
 constexpr auto
-All(PROMISE&&... promise) {
+All(PROMISE&&... promise) noexcept(false) {
    return details::All([]<class PROMISE2>(PROMISE2&& promise) constexpr {
       if constexpr (IS_WPROMISE<std::remove_cvref_t<PROMISE2>>) {
          return std::forward<PROMISE2>(promise);
@@ -189,11 +199,13 @@ All(PROMISE&&... promise) {
  * @param promises Promises to await.
  *
  * @return void if all promises resolve to void, otherwise std::vector of resolved values.
+ * @throws std::bad_alloc When allocating a promise or the result container fails.
+ * @throws std::exception Any exception propagated by an input promise or its resolved value.
  */
 template <class CONTAINER>
    requires(IS_WPROMISE<typename std::remove_cvref_t<CONTAINER>::value_type>)
 constexpr auto
-All(CONTAINER&& promises) {
+All(CONTAINER&& promises) noexcept(false) {
    return details::All(std::forward<CONTAINER>(promises));
 }
 
@@ -252,10 +264,12 @@ namespace details {
  * @param promise Promises to await.
  *
  * @return Variant of resolved values (std::optional if any promise is void).
+ * @throws std::bad_alloc When allocating the race promise or its continuations fails.
+ * @throws std::exception Any exception propagated by an input promise or its resolved value.
  */
 template <class... PROMISES>
 constexpr auto
-Race(PROMISES&&... promise) {
+Race(PROMISES&&... promise) noexcept(false) {
    constexpr auto IS_VOID  = (std::is_void_v<return_t<PROMISES>> && ...);
    constexpr auto HAS_VOID = (std::is_void_v<return_t<PROMISES>> || ...);
 
@@ -297,10 +311,12 @@ Race(PROMISES&&... promise) {
  * @param promise Promises to await.
  *
  * @return Variant of resolved values (std::optional if any promise is void).
+ * @throws std::bad_alloc When allocating the race promise or its continuations fails.
+ * @throws std::exception Any exception propagated by an input promise or its resolved value.
  */
 template <class... PROMISES>
 constexpr auto
-Race(PROMISES&&... promise) {
+Race(PROMISES&&... promise) noexcept(false) {
    static_assert(sizeof...(PROMISES) > 0, "Race cannot be called with zero promises !");
 
    return details::Race([]<class PROMISE2>(PROMISE2&& promise) constexpr {
@@ -321,11 +337,13 @@ Race(PROMISES&&... promise) {
  * @param args Arguments forwarded to the callable.
  *
  * @return Constructed promise.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(promise::IS_FUNCTION<FUN> && promise::IS_PROMISE_FUNCTION<FUN>)
 constexpr auto
-MakePromise(FUN&& func, ARGS&&... args) {
+MakePromise(FUN&& func, ARGS&&... args) noexcept(false) {
    using namespace promise;
 
    return details::Promise<return_t<return_t<FUN>>, WITH_RESOLVER<FUN>>::template Create<false>(
@@ -340,11 +358,13 @@ MakePromise(FUN&& func, ARGS&&... args) {
  * @param args Arguments forwarded to the callable.
  *
  * @return Constructed promise.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(promise::IS_FUNCTION<FUN> && !promise::IS_PROMISE_FUNCTION<FUN>)
 constexpr auto
-MakePromise(FUN&& func, ARGS&&... args) {
+MakePromise(FUN&& func, ARGS&&... args) noexcept(false) {
    using namespace promise;
    using Return = std::remove_cvref_t<std::remove_pointer_t<decltype([] constexpr {
       if constexpr (std::tuple_size_v<all_args_t<FUN>> >= 1) {
@@ -409,11 +429,13 @@ MakePromise(FUN&& func, ARGS&&... args) {
  * @param args Arguments forwarded to the callable.
  *
  * @return Constructed resolver-style promise or tuple.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(promise::IS_FUNCTION<FUN> && promise::WITH_RESOLVER<FUN>)
 constexpr auto
-MakeRPromise(FUN&& func, ARGS&&... args) {
+MakeRPromise(FUN&& func, ARGS&&... args) noexcept(false) {
    using namespace promise;
 
    return details::Promise<return_t<return_t<FUN>>, WITH_RESOLVER<FUN>>::template Create<true>(
@@ -428,6 +450,8 @@ MakeRPromise(FUN&& func, ARGS&&... args) {
  * @param args Arguments forwarded to the callable.
  *
  * @return Constructed resolver-style promise or tuple.
+ * @throws std::bad_alloc When allocating the promise state, callable, or handles fails.
+ * @throws std::exception Any exception thrown by the callable or its arguments.
  */
 template <class FUN, class... ARGS>
    requires(
@@ -435,7 +459,7 @@ template <class FUN, class... ARGS>
      && promise::WITH_RESOLVER<FUN>
    )
 constexpr auto
-MakeRPromise(FUN&& func, ARGS&&... args) {
+MakeRPromise(FUN&& func, ARGS&&... args) noexcept(false) {
    return MakeRPromise(
      std::move_only_function<promise::signature_t<FUN>>{std::forward<FUN>(func)},
      std::forward<ARGS>(args)...
@@ -446,10 +470,11 @@ MakeRPromise(FUN&& func, ARGS&&... args) {
  * @brief Build a resolver and its resolve/reject handles.
  *
  * @return Tuple (resolver, resolve, reject).
+ * @throws std::bad_alloc When the resolver state or its handles cannot be allocated.
  */
 template <class T>
 constexpr auto
-MakeResolver() {
+MakeResolver() noexcept(false) {
    auto [resolver, resolve, reject] = promise::Resolver<T>::Create();
    return std::make_tuple(std::move(resolver), std::move(resolve), std::move(reject));
 }
@@ -460,10 +485,11 @@ namespace promise {
  * @brief Build a promise and its resolve/reject handles.
  *
  * @return Tuple (promise, resolve, reject).
+ * @throws std::bad_alloc When the resolver state or its handles cannot be allocated.
  */
 template <class T>
 constexpr std::tuple<details::WPromise<T>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
-Create() {
+Create() noexcept(false) {
    return details::Promise<T>::Create();
 }
 

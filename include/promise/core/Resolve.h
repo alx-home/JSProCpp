@@ -51,7 +51,7 @@ private:
     *
     * @param resolver Shared resolver state.
     */
-   Resolve(std::shared_ptr<Resolver<void>> resolver);
+   Resolve(std::shared_ptr<Resolver<void>> resolver) noexcept;
 
 public:
    /**
@@ -65,22 +65,29 @@ public:
     * @param resolver Shared resolver state.
     *
     * @return Shared resolve handle.
+    *
+    * @throws std::bad_alloc When the handle cannot be allocated.
     */
-   static std::shared_ptr<Resolve<void>> Create(std::shared_ptr<Resolver<void>> resolver);
+   static std::shared_ptr<Resolve<void>> Create(std::shared_ptr<Resolver<void>> resolver) noexcept(
+     false
+   );
 
    /**
     * @brief Resolve the promise.
     *
     * @return True if this call resolved the promise, false if it was already resolved.
+    *
+    * @throws std::exception Any exception propagated by the resolved continuation or resumed
+    *         coroutine (or std::bad_alloc while allocating internal state).
     */
-   bool operator()() const;
+   bool operator()() const noexcept(false);
 
    /**
     * @brief Check whether this resolver has already resolved.
     *
     * @return True if this resolver has already resolved, false if it can still resolve.
     */
-   operator bool() const;
+   operator bool() const noexcept;
 
 private:
    std::shared_ptr<Resolver<void>> resolver_;
@@ -98,7 +105,7 @@ private:
     *
     * @param resolver Shared resolver state.
     */
-   Resolve(std::shared_ptr<Resolver<T>> resolver);
+   Resolve(std::shared_ptr<Resolver<T>> resolver) noexcept;
 
 public:
    /**
@@ -112,8 +119,10 @@ public:
     * @param resolver Shared resolver state.
     *
     * @return Shared resolve handle.
+    *
+    * @throws std::bad_alloc When the handle cannot be allocated.
     */
-   static std::shared_ptr<Resolve<T>> Create(std::shared_ptr<Resolver<T>> resolver);
+   static std::shared_ptr<Resolve<T>> Create(std::shared_ptr<Resolver<T>> resolver) noexcept(false);
 
    /**
     * @brief Resolve the promise with a value.
@@ -121,17 +130,20 @@ public:
     * @param value Value to resolve with.
     *
     * @return True if this call resolved the promise, false if it was already resolved.
+    *
+    * @throws std::exception Any exception thrown while converting/storing the value or propagated
+    *         by resumed continuations (including std::bad_alloc).
     */
    template <class T2>
       requires(std::convertible_to<T2, T>)
-   bool operator()(T2&& value) const;
+   bool operator()(T2&& value) const noexcept(false);
 
    /**
     * @brief Check whether this resolver has already resolved.
     *
     * @return True if this resolver has already resolved, false if it can still resolve.
     */
-   operator bool() const;
+   operator bool() const noexcept;
 
 private:
    std::shared_ptr<Resolver<T>> resolver_;

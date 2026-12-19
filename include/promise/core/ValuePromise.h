@@ -85,7 +85,7 @@ public:
     */
    template <class SELF>
       requires(!IS_VOID)
-   [[nodiscard]] ref_or_void_t<T> GetValue(this SELF&& self, Lock lock) {
+   [[nodiscard]] ref_or_void_t<T> GetValue(this SELF&& self, Lock lock) noexcept {
       (void)lock;
       assert(self.resolver_);
       assert(self.resolver_->value_);
@@ -96,10 +96,12 @@ public:
     * @brief Get the resolved value.
     *
     * @return Resolved value reference.
+    *
+    * @throws std::system_error When locking the promise mutex fails.
     */
    template <class SELF>
       requires(!IS_VOID)
-   [[nodiscard]] ref_or_void_t<T> GetValue(this SELF&& self) {
+   [[nodiscard]] ref_or_void_t<T> GetValue(this SELF&& self) noexcept(false) {
       std::shared_lock lock{self.mutex_};
       return self.GetValue(lock);
    }
@@ -113,7 +115,7 @@ public:
     */
    template <class SELF>
       requires(!IS_VOID)
-   [[nodiscard]] bool IsResolved(this SELF&& self, Lock lock) {
+   [[nodiscard]] bool IsResolved(this SELF&& self, Lock lock) noexcept {
       (void)lock;
       assert(self.resolver_);
       return self.resolver_->value_ != nullptr;
@@ -128,7 +130,7 @@ public:
     */
    template <class SELF>
       requires(IS_VOID)
-   [[nodiscard]] bool IsResolved(this SELF&& self, Lock lock) {
+   [[nodiscard]] bool IsResolved(this SELF&& self, Lock lock) noexcept {
       (void)lock;
       assert(self.resolver_);
       return self.resolver_->value_is_set_;

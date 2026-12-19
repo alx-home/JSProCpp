@@ -38,10 +38,12 @@ namespace promise {
  * @param exception Exception to store.
  *
  * @return True if this call rejected the promise, false if it was already rejected.
+ * @throws std::bad_alloc When capturing the exception object fails.
+ * @throws std::exception Any exception propagated by the stored reject callback.
  */
 template <class EXCEPTION>
 bool
-Reject::operator()(EXCEPTION&& exception) const {
+Reject::operator()(EXCEPTION&& exception) const noexcept(false) {
    return (*this)(std::make_exception_ptr(std::forward<EXCEPTION>(exception)));
 }
 
@@ -54,10 +56,13 @@ Reject::operator()(EXCEPTION&& exception) const {
  * @param args Arguments forwarded to the exception constructor.
  *
  * @return True if this call rejected the promise, false if it was already rejected.
+ * @throws std::bad_alloc When constructing or capturing the exception fails.
+ * @throws std::exception Any exception thrown by the EXCEPTION constructor or propagated by the
+ * stored reject callback.
  */
 template <class EXCEPTION, class... ARGS>
 bool
-Reject::Apply(ARGS&&... args) const {
+Reject::Apply(ARGS&&... args) const noexcept(false) {
    return (*this)(std::make_exception_ptr(EXCEPTION(std::forward<ARGS>(args)...)));
 }
 

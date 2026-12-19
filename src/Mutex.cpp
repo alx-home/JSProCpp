@@ -70,14 +70,21 @@ struct MutexState : std::enable_shared_from_this<MutexState> {
    bool                                closed_{false};
    std::deque<std::shared_ptr<Waiter>> waiters_{};
 
-   /** @brief Enqueue or immediately grant one acquisition. */
-   [[nodiscard]] Promise<void> Lock();
+   /** @brief Enqueue or immediately grant one acquisition.
+    * @throws std::bad_alloc When allocating the promise state or queued waiter fails.
+    * @throws std::exception When registering the abandon handler fails.
+    */
+   [[nodiscard]] Promise<void> Lock() noexcept(false);
 
-   /** @brief Release ownership held by a LockGuard or by `Mutex::UnLock()`. */
-   void UnLock();
+   /** @brief Release ownership held by a LockGuard or by `Mutex::UnLock()`.
+    * @throws std::system_error When locking the shared state fails.
+    */
+   void UnLock() noexcept(false);
 
-   /** @brief Whether the mutex is currently owned. */
-   [[nodiscard]] bool OwnsLock() const;
+   /** @brief Whether the mutex is currently owned.
+    * @throws std::system_error When locking the shared state fails.
+    */
+   [[nodiscard]] bool OwnsLock() const noexcept(false);
 
    /** @brief Reject every waiter still queued; called when the Mutex is destroyed. */
    void Close() noexcept;
@@ -118,14 +125,17 @@ struct LockGuardState : std::enable_shared_from_this<LockGuardState> {
    LockGuard::UnlockCallback   unlock_{};
    std::atomic<std::uint32_t>  flags_{ALIVE};
 
-   LockGuardState(Mutex& mutex, LockGuard::UnlockCallback unlock);
-   ~LockGuardState();
+   LockGuardState(Mutex& mutex, LockGuard::UnlockCallback unlock) noexcept;
+   ~LockGuardState() noexcept;
 
-   LockGuardState(LockGuardState const&)            = delete;
-   LockGuardState& operator=(LockGuardState const&) = delete;
+   LockGuardState(LockGuardState const&) noexcept            = delete;
+   LockGuardState& operator=(LockGuardState const&) noexcept = delete;
 
-   /** @brief Acquires the mutex; the returned promise supports cancellation while queued. */
-   [[nodiscard]] Promise<void> Lock();
+   /** @brief Acquires the mutex; the returned promise supports cancellation while queued.
+    * @throws std::bad_alloc When allocating the acquisition state fails.
+    * @throws std::exception When creating the continuation chain fails.
+    */
+   [[nodiscard]] Promise<void> Lock() noexcept(false);
 
    /** @brief Whether this guard currently owns the lock. */
    [[nodiscard]] bool OwnsLock() const noexcept;
@@ -154,7 +164,12 @@ struct CancelSlot {
    bool                           cancelled_{false};
    std::shared_ptr<Promise<void>> inner_{};
 
-   void Set(Promise<void> const& promise) {
+   /** @brief Record the inner promise so later cancellation can reach it.
+    * @param promise Inner acquisition promise.
+    * @throws std::bad_alloc When allocating the stored promise handle fails.
+    * @throws std::system_error When locking the slot fails.
+    */
+   void Set(Promise<void> const& promise) noexcept(false) {
       bool cancel_now = false;
       {
          std::scoped_lock lock{mutex_};
@@ -170,6 +185,7 @@ struct CancelSlot {
       }
    }
 
+   /** @brief Cancel the recorded inner promise, if any. */
    void Cancel() noexcept {
       std::shared_ptr<Promise<void>> target{};
       {
@@ -185,7 +201,7 @@ struct CancelSlot {
 };
 
 Promise<void>
-MutexState::Lock() {
+MutexState::Lock() noexcept(false) {
    auto [promise, resolve, reject] = Promise<void>::Create();
 
    auto waiter               = std::make_shared<Waiter>();
@@ -387,7 +403,7 @@ MutexState::CancelWaiter(std::shared_ptr<Waiter> const& waiter, bool abandoned) 
 }
 
 void
-MutexState::UnLock() {
+MutexState::UnLock() noexcept(false) {
    std::shared_ptr<Waiter> next{};
    {
       std::scoped_lock lock{mutex_};
@@ -407,7 +423,7 @@ MutexState::UnLock() {
 }
 
 bool
-MutexState::OwnsLock() const {
+MutexState::OwnsLock() const noexcept(false) {
    std::scoped_lock lock{mutex_};
    return owned_;
 }
@@ -442,12 +458,12 @@ MutexState::Close() noexcept {
    }
 }
 
-LockGuardState::LockGuardState(Mutex& mutex, LockGuard::UnlockCallback unlock)
+LockGuardState::LockGuardState(Mutex& mutex, LockGuard::UnlockCallback unlock) noexcept
    : mutex_(&mutex)
    , mutex_state_(mutex.state_)
    , unlock_(std::move(unlock)) {}
 
-LockGuardState::~LockGuardState() {
+LockGuardState::~LockGuardState() noexcept {
    auto const flags = flags_.exchange(0);
    if ((flags & OWNED) != 0) {
       ReleaseMutex();
@@ -530,7 +546,7 @@ LockGuardState::OnGuardDestroyed() noexcept {
 }
 
 Promise<void>
-LockGuardState::Lock() {
+LockGuardState::Lock() noexcept(false) {
    // Atomically claim the single pending acquisition slot: a guard can only have one Lock()
    // waiting at a time. A second call while the first is still queued (or once the lock is
    // owned) is rejected instead of queueing another acquisition that would silently re-own the
@@ -595,10 +611,10 @@ LockGuardState::Lock() {
 
 namespace promise {
 
-Mutex::Mutex()
+Mutex::Mutex() noexcept(false)
    : state_(std::make_shared<detail::MutexState>()) {}
 
-Mutex::~Mutex() {
+Mutex::~Mutex() noexcept {
    if (state_) {
       state_->Close();
    }
@@ -607,42 +623,49 @@ Mutex::~Mutex() {
 /** @brief Dereferences to the underlying promise.
  *
  * @return A copy of the underlying Promise<void>.
+ * @throws std::bad_alloc When allocating the promise state fails.
  */
 Promise<void>
-Mutex::operator*() {
+Mutex::operator*() noexcept(false) {
    return Lock();
 }
 
 /**
  * @brief Acquires the mutex for the current coroutine.
+ * @throws std::bad_alloc When allocating the queued waiter fails.
  */
 Promise<void>
-Mutex::Lock() {
+Mutex::Lock() noexcept(false) {
    return state_->Lock();
 }
 
 /**
  * @brief Releases the mutex, allowing other waiters to acquire it.
+ * @throws std::system_error When locking the shared mutex state fails.
  */
 void
-Mutex::UnLock() {
+Mutex::UnLock() noexcept(false) {
    state_->UnLock();
 }
 
 /**
  * @brief Checks if the mutex is currently owned (locked).
+ * @throws std::system_error When locking the shared mutex state fails.
  */
 bool
-Mutex::OwnsLock() const {
+Mutex::OwnsLock() const noexcept(false) {
    return state_->OwnsLock();
 }
 
-LockGuard::LockGuard(Mutex& mutex, UnlockCallback unlock)
+LockGuard::LockGuard(Mutex& mutex, UnlockCallback unlock) noexcept(false)
    : state_(std::make_shared<detail::LockGuardState>(mutex, std::move(unlock))) {}
 
-/** @brief Creates a LockGuard and acquires the mutex. */
+/** @brief Creates a LockGuard and acquires the mutex.
+ * @throws std::bad_alloc When allocating the guard or promise state fails.
+ * @throws std::exception When moving the unlock callback fails.
+ */
 Promise<LockGuard>
-LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) {
+LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) noexcept(false) {
    auto guard = std::make_shared<LockGuard>(mutex, std::move(unlock));
 
    if (defer_lock) {
@@ -664,7 +687,7 @@ LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) {
    // Keep the inner handle and the continuation chain alive for as long as the returned promise
    // exists; dropping the returned promise cancels the queued acquisition through `inner`.
    struct Bridge {
-      Bridge(std::shared_ptr<Promise<void>> inner_handle, Promise<void>&& continuation)
+      Bridge(std::shared_ptr<Promise<void>> inner_handle, Promise<void>&& continuation) noexcept
          : inner_(std::move(inner_handle))
          , chain_(std::move(continuation)) {}
 
@@ -702,7 +725,7 @@ LockGuard::operator=(LockGuard&& right) noexcept {
 }
 
 /** @brief Destroys the LockGuard, releasing the mutex if owned. */
-LockGuard::~LockGuard() {
+LockGuard::~LockGuard() noexcept {
    if (state_) {
       state_->OnGuardDestroyed();
    }
@@ -710,7 +733,7 @@ LockGuard::~LockGuard() {
 
 /** @brief Releases the mutex if owned. */
 void
-LockGuard::Unlock() {
+LockGuard::Unlock() noexcept {
    assert(state_);
    assert(state_ && state_->OwnsLock());
    if (!state_) {
@@ -722,13 +745,15 @@ LockGuard::Unlock() {
 
 /** @brief Checks if the LockGuard currently owns the lock. */
 bool
-LockGuard::OwnsLock() const {
+LockGuard::OwnsLock() const noexcept {
    return state_ && state_->OwnsLock();
 }
 
-/** @brief Acquires the mutex for the current coroutine. */
+/** @brief Acquires the mutex for the current coroutine.
+ * @throws std::bad_alloc When allocating the acquisition state fails.
+ */
 Promise<void>
-LockGuard::Lock() {
+LockGuard::Lock() noexcept(false) {
    if (!state_) {
       return Promise<void>::Reject<Exception>("LockGuard has no mutex");
    }
@@ -737,7 +762,7 @@ LockGuard::Lock() {
 }
 
 Promise<void>
-LockGuard::ReacquireAfter(Promise<void> wait) {
+LockGuard::ReacquireAfter(Promise<void> wait) noexcept(false) {
    auto guard_state = state_;
    if (!guard_state) {
       return Promise<void>::Reject<Exception>("LockGuard has no mutex");
