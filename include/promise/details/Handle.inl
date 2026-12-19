@@ -110,6 +110,13 @@ Handle<T, WITH_RESOLVER>::PromiseType::initial_suspend() {
 template <class T, bool WITH_RESOLVER>
 typename Handle<T, WITH_RESOLVER>::PromiseType::FinalSuspend
 Handle<T, WITH_RESOLVER>::PromiseType::final_suspend() noexcept {
+   // Resolving below may drop the last external reference to `parent_` (the awaiter's WPromise is
+   // destroyed as soon as it resumes, and the resolver's own reference is released when Resolve
+   // returns), while the ScopeExit still writes to it after the resolution. Holding a strong
+   // reference for the duration of final_suspend keeps `parent_` alive until the ScopeExit ran.
+   assert(parent_);
+   auto const keep_alive = parent_->weak_from_this().lock();
+
    ScopeExit _{[this] constexpr {
       std::unique_lock lock{parent_->mutex_};
       assert(parent_);
