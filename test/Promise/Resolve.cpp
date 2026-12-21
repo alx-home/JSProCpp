@@ -148,6 +148,29 @@ TEST_CASE("Resolve<T> accepts implicit const char* conversion", "[Promise][Resol
    });
 }
 
+TEST_CASE(
+  "Coroutines returning std::exception_ptr keep the value separate from failures",
+  "[Promise][Resolve]"
+) {
+   RunWithTimeout(2s, [&] {
+      auto returned = Promise<std::exception_ptr>{[]() -> Promise<std::exception_ptr> {
+         co_return std::make_exception_ptr(TestError{"value payload"});
+      }};
+
+      REQUIRE(returned.Resolved());
+      REQUIRE(returned.Value() != nullptr);
+      RequireException<TestError>(returned.Value());
+
+      auto thrown = Promise<std::exception_ptr>{[]() -> Promise<std::exception_ptr> {
+         throw TestError{"coroutine failure"};
+         co_return std::exception_ptr{};
+      }};
+
+      REQUIRE(thrown.Rejected());
+      RequireException<TestError>(thrown.Exception());
+   });
+}
+
 // TEST_CASE("Resolve<T> supports move-only convertible arguments", "[Promise][Resolve]") {
 //    auto [promise, resolve, reject] = promise::Create<std::unique_ptr<int>>();
 

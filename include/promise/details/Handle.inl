@@ -52,7 +52,7 @@ Handle<T, WITH_RESOLVER>::PromiseType::get_return_object() noexcept(false) {
 template <class T, bool WITH_RESOLVER>
 typename Handle<T, WITH_RESOLVER>::PromiseType::Parent*
 Handle<T, WITH_RESOLVER>::PromiseType::GetParent() const noexcept {  // GCOVR_EXCL_LINE
-   return parent_;  // GCOVR_EXCL_LINE
+   return parent_;                                                   // GCOVR_EXCL_LINE
 }
 
 template <class T, bool WITH_RESOLVER>
@@ -162,7 +162,14 @@ void
 Handle<T, WITH_RESOLVER>::PromiseType::unhandled_exception() noexcept {
    assert(!delayed_return_);
 
-   delayed_return_.emplace(std::current_exception());
+   if constexpr (IS_VOID) {
+      delayed_return_.emplace(std::current_exception());
+   } else {
+      // Store the exception by field: a ValueReturn(std::exception_ptr) constructor would win
+      // overload resolution over the value constructor when T is itself std::exception_ptr.
+      delayed_return_.emplace();
+      delayed_return_->exception_ = std::current_exception();
+   }
 }
 
 template <class T, bool WITH_RESOLVER>
@@ -445,7 +452,7 @@ Handle<T, WITH_RESOLVER>::IsDetached() noexcept {
 template <class T, bool WITH_RESOLVER>
 void
 Handle<T, WITH_RESOLVER>::VDetach() && noexcept {  // GCOVR_EXCL_LINE
-   assert(false);  // GCOVR_EXCL_LINE
+   assert(false);                                  // GCOVR_EXCL_LINE
 }
 
 template <class T, bool WITH_RESOLVER>

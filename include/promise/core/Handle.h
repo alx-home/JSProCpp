@@ -217,14 +217,6 @@ protected:
          ValueReturn() noexcept = default;
 
          /**
-          * @brief Construct a delayed return holding an exception.
-          *
-          * @param exception Exception to store.
-          */
-         explicit ValueReturn(std::exception_ptr exception) noexcept
-            : exception_(std::move(exception)) {}
-
-         /**
           * @brief Construct a delayed return holding a value.
           *
           * @tparam FROM Convertible value type.
