@@ -26,11 +26,11 @@ SOFTWARE.
 
 #include "ValuePromise.h"
 #include "Resolver.h"
+#include "ConditionVariable.h"
 
 #include <utils/Scoped.h>
 #include <atomic>
 #include <cassert>
-#include <condition_variable>
 #include <coroutine>
 #include <exception>
 #include <memory>
@@ -38,7 +38,6 @@ SOFTWARE.
 #include <optional>
 #include <shared_mutex>
 #include <type_traits>
-#include <variant>
 
 namespace promise {
 /**
@@ -97,14 +96,13 @@ protected:
        * @param self Promise type context.
        * @param value Value to return.
        *
-       * @throws std::bad_alloc When allocating the delayed return value fails.
        * @throws std::exception Any exception thrown while constructing the stored value.
        */
       template <class FROM, class SELF>
          requires(std::is_convertible_v<FROM, T>)
       void return_value(this SELF&& self, FROM&& value) noexcept(false) {
          assert(!self.delayed_return_);
-         self.delayed_return_ = std::make_unique<T>(std::forward<FROM>(value));
+         self.delayed_return_.emplace(std::forward<FROM>(value));
       }
    };
 
@@ -208,11 +206,41 @@ protected:
       friend Handle;
 
    private:
+      /** @brief Storage for a value-returning coroutine result pending finalization. */
+      struct ValueReturn {
+         /** @brief Stored exception when the coroutine failed. */
+         std::exception_ptr exception_{};
+         /** @brief Stored value when the coroutine returned normally. */
+         std::optional<T> value_{};
+
+         /** @brief Construct an empty delayed return. */
+         ValueReturn() noexcept = default;
+
+         /**
+          * @brief Construct a delayed return holding an exception.
+          *
+          * @param exception Exception to store.
+          */
+         explicit ValueReturn(std::exception_ptr exception) noexcept
+            : exception_(std::move(exception)) {}
+
+         /**
+          * @brief Construct a delayed return holding a value.
+          *
+          * @tparam FROM Convertible value type.
+          *
+          * @param value Value to store.
+          *
+          * @throws std::exception Any exception thrown while constructing the stored value.
+          */
+         template <class FROM>
+            requires(std::is_convertible_v<FROM, T>)
+         explicit ValueReturn(FROM&& value) noexcept(false)
+            : value_(std::in_place, std::forward<FROM>(value)) {}
+      };
+
       /** @brief Storage for delayed return values pending coroutine finalization. */
-      using ReturnValue = std::conditional_t<
-        IS_VOID,
-        std::exception_ptr,
-        std::variant<std::exception_ptr, std::unique_ptr<T>>>;
+      using ReturnValue = std::conditional_t<IS_VOID, std::exception_ptr, ValueReturn>;
 
       std::optional<ReturnValue> delayed_return_{};
    };
@@ -403,7 +431,7 @@ protected:
    /** @brief Shared mutex protecting promise state. */
    mutable std::shared_mutex mutex_{};
    /** @brief Condition variable for notifying state changes. */
-   mutable std::condition_variable_any cv_{};
+   mutable ConditionVariable cv_{};
 
    /** @brief Coroutine handle for the promise execution context. */
    handle_type handle_{nullptr};

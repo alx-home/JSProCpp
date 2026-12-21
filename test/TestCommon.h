@@ -214,7 +214,7 @@ struct Test {
          if constexpr (std::is_void_v<T>) {
             resolver->value_is_set_ = true;
          } else {
-            resolver->value_ = std::make_unique<T>();
+            resolver->value_.emplace();
          }
       }
 

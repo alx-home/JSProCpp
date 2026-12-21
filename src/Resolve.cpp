@@ -33,7 +33,26 @@ namespace promise {
  * @param resolver Shared resolver state used to resolve the promise.
  */
 Resolve<void>::Resolve(std::shared_ptr<Resolver<void>> resolver) noexcept
-   : resolver_(std::move(resolver)) {}
+   : resolver_(std::move(resolver))
+   , raw_resolver_(resolver_.get()) {}
+
+/**
+ * @brief Construct a void resolver owned by a resolver (non-owning back-reference).
+ *
+ * @param resolver Resolver shared state.
+ */
+Resolve<void>::Resolve(Resolver<void>* resolver) noexcept
+   : raw_resolver_(resolver) {}
+
+/**
+ * @brief Get the non-owning resolver back-reference.
+ *
+ * @return Pointer to the resolver state this handle forwards to.
+ */
+Resolver<void>*
+Resolve<void>::GetResolver() const noexcept {
+   return raw_resolver_;
+}
 
 /** @brief Resolves the underlying void promise.
  *
@@ -43,7 +62,7 @@ Resolve<void>::Resolve(std::shared_ptr<Resolver<void>> resolver) noexcept
  */
 bool
 Resolve<void>::operator()() const noexcept(false) {
-   return resolver_->Resolve();
+   return raw_resolver_->Resolve();
 }
 
 /** @brief Indicates whether the underlying resolver is done.
@@ -52,7 +71,7 @@ Resolve<void>::operator()() const noexcept(false) {
  */
 Resolve<void>::
 operator bool() const noexcept {
-   return resolver_->Done();
+   return raw_resolver_->Done();
 }
 
 std::shared_ptr<Resolve<void>>

@@ -24,19 +24,32 @@ SOFTWARE.
 
 #pragma once
 
+#include "EnableSharedFromThis.h"
+
 #include <atomic>
 #include <cassert>
 #include <exception>
 #include <functional>
 #include <memory>
-#include <functional>
 
 namespace promise {
+
+/** @brief Forward declaration of the resolver state owning a rejector handle. */
+template <class T>
+class Resolver;
+
+namespace details {
+
+/** @brief Forward declaration of the single-allocation resolver block. */
+template <class T>
+struct ResolverBlock;
+
+}  // namespace details
 
 /**
  * @brief Rejector handle used to reject a promise with an exception.
  */
-class Reject : public std::enable_shared_from_this<Reject> {
+class Reject : public EnableSharedFromThis<Reject> {
 private:
    /**
     * @brief Construct a rejector from an implementation callback.
@@ -44,6 +57,16 @@ private:
     * @param impl Callback invoked on reject.
     */
    Reject(std::move_only_function<bool(std::exception_ptr)> impl) noexcept;
+
+   /**
+    * @brief Construct a rejector owned by a resolver (non-owning back-reference).
+    *
+    * @tparam T Promise value type of the owning resolver.
+    *
+    * @param resolver Resolver shared state.
+    */
+   template <class T>
+   explicit Reject(Resolver<T>* resolver) noexcept;
 
 public:
    /**
@@ -58,6 +81,14 @@ public:
    static std::shared_ptr<Reject> Create(
      std::move_only_function<bool(std::exception_ptr)> impl
    ) noexcept(false);
+
+   /** @brief Grants resolver state access to the owning-constructor. */
+   template <class>
+   friend class Resolver;
+
+   /** @brief Grants the resolver block access to the owning-constructor. */
+   template <class>
+   friend struct details::ResolverBlock;
 
    /**
     * @brief Reject the promise with an exception.
@@ -114,8 +145,10 @@ public:
    operator bool() const noexcept;
 
 private:
+   /** @brief Callback performing the actual rejection. */
    mutable std::move_only_function<bool(std::exception_ptr)> impl_;
-   mutable std::atomic<bool>                                 rejected_{false};
+   /** @brief Set once this rejector has been applied. */
+   mutable std::atomic<bool> rejected_{false};
 };
 
 }  // namespace promise

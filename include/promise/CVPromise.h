@@ -26,9 +26,12 @@ SOFTWARE.
 
 #include "Mutex.h"
 
+#include <memory>
+#include <optional>
 #include <shared_mutex>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 /**
  * @brief Coroutine-friendly condition-variable style primitive for async notification.
@@ -36,6 +39,8 @@ SOFTWARE.
  * CVPromise allows coroutines to wait for a signal (Notify), and supports resettable wait cycles.
  * - Notify() resolves all current waiters (one-shot signal).
  * - Wait() and operator*() provide awaitable handles for coroutines.
+ * - Wait cycles are created lazily on the first waiter, so Notify()/Reject() with no waiters
+ *   perform no allocation.
  * - Destroying or rejecting the notifier throws CVPromise::End in waiters.
  *
  * Usage:
@@ -64,6 +69,9 @@ public:
 
    /**
     * @brief Constructs a new CVPromise with a fresh wait state.
+    *
+    * The wait cycle is allocated lazily on the first call to Wait(), Wait(lock), operator*()
+    * or the conversion operator.
     * @throws std::bad_alloc When allocating the promise state or handles fails.
     */
    CVPromise() noexcept(false);
@@ -121,19 +129,25 @@ public:
    [[nodiscard]] Promise<void> operator*() const noexcept(false);
 
    /**
-    * @brief Checks if the promise has been resolved (signaled).
+    * @brief Checks if the current wait cycle has been resolved (signaled).
+    *
+    * Returns false when no wait cycle exists.
     * @throws std::system_error When locking the CVPromise mutex fails.
     */
    bool Resolved() const noexcept(false);
    /**
-    * @brief Checks if the promise has been rejected (rejected, or destroyed).
+    * @brief Checks if the current wait cycle has been rejected (rejected, or destroyed).
+    *
+    * Returns false when no wait cycle exists.
     * @throws std::system_error When locking the CVPromise mutex fails.
     */
    bool Rejected() const noexcept(false);
 
    /**
     * @brief Notifies all current waiters (one-shot signal).
-    * @throws std::bad_alloc When allocating the next wait-cycle promises fails.
+    *
+    * Resolves and drops the current wait cycle, if any; no next cycle is allocated until a
+    * new waiter asks for one.
     * @throws std::exception Any exception propagated while resolving the previous waiters.
     */
    void Notify() noexcept(false);
@@ -141,12 +155,14 @@ public:
    /** @brief Rejects the promise with a specific exception, rejecting it if it hasn't been resolved
     * or rejected.
     *
+    * Rejects and drops the current wait cycle, if any; no next cycle is allocated until a
+    * new waiter asks for one.
+    *
     * @tparam EXCEPTION The type of exception to reject the promise with.
     * @tparam ARGS The types of arguments to construct the exception with.
     * @param args The arguments to construct the exception with.
     *
-    * @throws std::bad_alloc When constructing the exception or allocating the next wait-cycle
-    *         promises fails.
+    * @throws std::bad_alloc When constructing the exception fails.
     * @throws std::exception Any exception thrown by the EXCEPTION constructor or propagated by
     *         resumed continuations.
     */
@@ -154,40 +170,48 @@ public:
       requires(std::is_constructible_v<EXCEPTION, ARGS && ...>)
    void Reject(ARGS&&... args) noexcept(false) {
       auto const [reject, old_promise] = [this] {
-         auto [new_promise, new_resolve, new_reject] = Promise<void>::Create();
+         std::shared_ptr<promise::Reject> old_reject{};
+         std::optional<Promise<void>>     old_promise{};
 
          std::unique_lock lock{mutex_};
-         assert(reject_);
+         if (!promise_) {
+            return std::make_pair(std::move(old_reject), std::move(old_promise));
+         }
 
-         auto old_promise = promise_;
-         auto old_reject  = reject_;
+         old_promise.emplace(std::move(*promise_));
+         promise_.reset();
 
-         promise_ = std::move(new_promise);
-         resolve_ = std::move(new_resolve);
-         reject_  = std::move(new_reject);
+         old_reject = std::move(reject_);
+         resolve_.reset();
 
-         return std::make_pair(old_reject, std::move(old_promise));
+         return std::make_pair(std::move(old_reject), std::move(old_promise));
       }();
 
-      assert(reject);
+      if (!reject) {
+         return;
+      }
+
       reject->template Apply<EXCEPTION>(std::forward<ARGS>(args)...);
-      assert(old_promise.Done());
+      assert(old_promise && old_promise->Done());
    }
 
 private:
-   /** @brief Constructs a CVPromise from a tuple of promise components.
+   /**
+    * @brief Returns the current wait cycle, creating it on first use.
     *
-    * @param cv A tuple containing the promise components.
+    * @return A copy of the current Promise<void>, pending until the next Notify/Reject.
+    *
+    * @throws std::system_error When locking the CVPromise mutex fails.
+    * @throws std::bad_alloc When allocating a missing wait cycle fails.
     */
-   CVPromise(
-     std::tuple<
-       Promise<void>,
-       std::shared_ptr<promise::Resolve<void>>,
-       std::shared_ptr<promise::Reject>>&& cv
-   ) noexcept;
+   [[nodiscard]] Promise<void> CurrentCycle() const noexcept(false);
 
-   mutable std::shared_mutex               mutex_;
-   Promise<void>                           promise_;
-   std::shared_ptr<promise::Resolve<void>> resolve_;
-   std::shared_ptr<promise::Reject>        reject_;
+   /** @brief Protects the wait cycle members. */
+   mutable std::shared_mutex mutex_;
+   /** @brief Current wait cycle; empty until the first waiter or after Notify()/Reject(). */
+   mutable std::optional<Promise<void>> promise_{};
+   /** @brief Resolver for the current wait cycle; empty when no cycle exists. */
+   mutable std::shared_ptr<promise::Resolve<void>> resolve_{};
+   /** @brief Rejecter for the current wait cycle; empty when no cycle exists. */
+   mutable std::shared_ptr<promise::Reject> reject_{};
 };

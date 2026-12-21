@@ -23,34 +23,17 @@ SOFTWARE.
 */
 
 #include "Mutex.h"
-#include "promise.h"
 #include "CVPromise.h"
 
+#include <promise.h>
 #include <cassert>
 
 /**
  * @brief Constructs a new CVPromise with a fresh promise state.
- * @throws std::bad_alloc When allocating the promise state or handles fails.
- */
-CVPromise::CVPromise() noexcept(false)
-   : CVPromise([] {  // GCOVR_EXCL_LINE
-      auto [promise, resolve, reject] = Promise<void>::Create();
-      return std::make_tuple(std::move(promise), resolve, reject);
-   }()) {}
-
-/** @brief Constructs a CVPromise from pre-created promise components.
  *
- * @param cv Tuple containing the promise, resolve callback, and reject callback.
+ * The wait cycle is allocated lazily on the first waiter.
  */
-CVPromise::CVPromise(
-  std::tuple<
-    Promise<void>,
-    std::shared_ptr<promise::Resolve<void>>,
-    std::shared_ptr<promise::Reject>>&& cv
-) noexcept
-   : promise_(std::move(std::get<0>(cv)))
-   , resolve_(std::move(std::get<1>(cv)))
-   , reject_(std::move(std::get<2>(cv))) {}
+CVPromise::CVPromise() noexcept(false) = default;
 
 /** @brief Rejects the promise with End on destruction.
  *
@@ -60,12 +43,43 @@ CVPromise::CVPromise(
 CVPromise::~CVPromise() noexcept(false) {
    auto const reject = [this] {
       std::shared_lock lock{mutex_};
-      assert(reject_);
       return reject_;
    }();
 
-   assert(reject);
+   if (!reject) {
+      return;
+   }
+
    reject->Apply<End>();
+}
+
+/**
+ * @brief Returns the current wait cycle, creating it on first use.
+ *
+ * @return A copy of the current Promise<void>, pending until the next Notify/Reject.
+ *
+ * @throws std::system_error When locking the CVPromise mutex fails.
+ * @throws std::bad_alloc When allocating a missing wait cycle fails.
+ */
+Promise<void>
+CVPromise::CurrentCycle() const noexcept(false) {
+   {
+      std::shared_lock lock{mutex_};
+      if (promise_) {
+         return *promise_;
+      }
+   }
+
+   std::unique_lock lock{mutex_};
+   if (!promise_) {
+      auto [new_promise, new_resolve, new_reject] = Promise<void>::Create();
+
+      promise_.emplace(std::move(new_promise));
+      resolve_ = std::move(new_resolve);
+      reject_  = std::move(new_reject);
+   }
+
+   return *promise_;
 }
 
 /** @brief Returns the current waitable promise.
@@ -75,8 +89,7 @@ CVPromise::~CVPromise() noexcept(false) {
  */
 CVPromise::
 operator Promise<void>() const noexcept(false) {
-   std::shared_lock lock{mutex_};
-   return promise_;
+   return CurrentCycle();
 }
 
 /** @brief Returns the current waitable promise.
@@ -86,8 +99,7 @@ operator Promise<void>() const noexcept(false) {
  */
 Promise<void>
 CVPromise::Wait() const noexcept(false) {
-   std::shared_lock lock{mutex_};
-   return promise_;
+   return CurrentCycle();
 }
 
 /** @brief Returns the current waitable promise.
@@ -98,10 +110,7 @@ CVPromise::Wait() const noexcept(false) {
  */
 Promise<void>
 CVPromise::Wait(promise::LockGuard& lock) const noexcept(false) {
-   auto promise = [this] {  // GCOVR_EXCL_LINE
-      std::shared_lock cv_lock{mutex_};
-      return promise_;
-   }();
+   auto promise = CurrentCycle();
 
    // The guard forwards the reacquisition with cancellation support, captures its shared state
    // rather than the guard itself, and handles moved-from guards by returning a rejected promise.
@@ -115,54 +124,63 @@ CVPromise::Wait(promise::LockGuard& lock) const noexcept(false) {
  */
 Promise<void>
 CVPromise::operator*() const noexcept(false) {
-   std::shared_lock lock{mutex_};
-   return promise_;
+   return CurrentCycle();
 }
 
 /**
  * @brief Resolves the current promise state.
- * @throws std::bad_alloc When allocating the next wait-cycle promises fails.
+ *
+ * Resolves and drops the current wait cycle, if any; no next cycle is allocated until a
+ * new waiter asks for one.
+ *
  * @throws std::exception Any exception propagated while resolving the previous waiters.
  */
 void
 CVPromise::Notify() noexcept(false) {
    auto const [resolve, old_promise] = [this] {
-      auto [new_promise, new_resolve, new_reject] = Promise<void>::Create();
-
       std::unique_lock lock{mutex_};
-      assert(resolve_);
+      if (!promise_) {
+         return std::pair<std::shared_ptr<promise::Resolve<void>>, std::optional<Promise<void>>>{
+           nullptr, std::nullopt
+         };
+      }
 
-      auto old_promise  = promise_;
-      auto old_resolver = resolve_;
+      auto old_resolver = std::move(resolve_);
+      auto old          = std::move(*promise_);
+      promise_.reset();
+      reject_.reset();
 
-      promise_ = std::move(new_promise);
-      resolve_ = std::move(new_resolve);
-      reject_  = std::move(new_reject);
-
-      return std::make_pair(old_resolver, std::move(old_promise));
+      return std::make_pair(std::move(old_resolver), std::optional<Promise<void>>{std::move(old)});
    }();
 
-   assert(resolve);
+   if (!resolve) {
+      return;
+   }
+
    (*resolve)();
-   assert(old_promise.Done());
+   assert(old_promise && old_promise->Done());
 }
 
 /**
- * @brief Checks if the promise has been resolved.
+ * @brief Checks if the current wait cycle has been resolved.
+ *
+ * Returns false when no wait cycle exists.
  * @throws std::system_error When locking the CVPromise mutex fails.
  */
 bool
 CVPromise::Resolved() const noexcept(false) {
    std::shared_lock lock{mutex_};
-   return promise_.Resolved();
+   return promise_ && promise_->Resolved();
 }
 
 /**
- * @brief Checks if the promise has been rejected.
+ * @brief Checks if the current wait cycle has been rejected.
+ *
+ * Returns false when no wait cycle exists.
  * @throws std::system_error When locking the CVPromise mutex fails.
  */
 bool
 CVPromise::Rejected() const noexcept(false) {
    std::shared_lock lock{mutex_};
-   return promise_.Rejected();
+   return promise_ && promise_->Rejected();
 }

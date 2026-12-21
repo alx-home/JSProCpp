@@ -25,10 +25,23 @@ SOFTWARE.
 #pragma once
 
 #include "../core/Reject.h"
+#include "../core/Resolver.h"
 
 #include <cassert>
 
 namespace promise {
+
+/**
+ * @brief Construct a rejector owned by a resolver (non-owning back-reference).
+ *
+ * @tparam T Promise value type of the owning resolver.
+ * @param resolver Resolver shared state.
+ */
+template <class T>
+Reject::Reject(Resolver<T>* resolver) noexcept
+   : impl_([resolver](std::exception_ptr exception) {
+      return resolver->Reject(std::move(exception));
+   }) {}
 
 /**
  * @brief Reject the promise with an exception of type EXCEPTION constructed with ARGS.

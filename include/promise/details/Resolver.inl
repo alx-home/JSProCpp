@@ -24,6 +24,8 @@ SOFTWARE.
 
 #pragma once
 
+#include "../core/Reject.h"
+#include "../core/Resolve.h"
 #include "../core/Resolver.h"
 
 #include <utils/Scoped.h>
@@ -32,7 +34,6 @@ SOFTWARE.
 #include <exception>
 #include <memory>
 #include <mutex>
-#include <shared_mutex>
 #include <utility>
 
 namespace promise {
@@ -43,24 +44,54 @@ class Handle;
 template <class T>
 class ValuePromise;
 
+namespace details {
+
+/**
+ * @brief Single allocation holding a resolver and its resolve/reject handles.
+ *
+ * Embedding the handles next to the resolver state lets `Create()` return aliasing shared
+ * pointers that all share one control block, instead of allocating a control block per handle.
+ *
+ * @tparam T Promise value type.
+ */
+template <class T>
+struct ResolverBlock : public Resolver<T> {
+   /** @brief Construct the resolver and its non-owning resolve/reject handles. */
+   ResolverBlock() noexcept
+      : Resolver<T>()
+      , resolve_(this)
+      , reject_(this) {}
+
+   /** @brief Resolve handle forwarding to this block's resolver state. */
+   Resolve<T> resolve_;
+   /** @brief Reject handle forwarding to this block's resolver state. */
+   Reject reject_;
+};
+
+}  // namespace details
+
 /**
  * @brief Create resolver state and its public resolve/reject handles.
+ *
+ * All three handles share a single control block (`details::ResolverBlock<T>`).
+ *
+ * @return Tuple of resolver state, resolve handle, and reject handle.
+ *
  * @throws std::bad_alloc When the resolver state or its handles cannot be allocated.
  */
 template <class T>
 constexpr std::
   tuple<std::shared_ptr<Resolver<T>>, std::shared_ptr<Resolve<T>>, std::shared_ptr<Reject>>
   Resolver<T>::Create() noexcept(false) {
-   struct MakeSharedEnabler : public Resolver<T> {
-   public:
-      using Resolver<T>::Resolver;
-   };
+   auto block = std::make_shared<details::ResolverBlock<T>>();
 
-   auto resolver = std::make_shared<MakeSharedEnabler>();
-   auto resolve  = promise::Resolve<T>::Create(resolver);
-   auto reject   = promise::Reject::Create([resolver](std::exception_ptr exception) {
-      return resolver->Reject(std::move(exception));
-   });
+   std::shared_ptr<Resolver<T>>         resolver = block;
+   std::shared_ptr<promise::Resolve<T>> resolve{block, &block->resolve_};
+   std::shared_ptr<promise::Reject>     reject{block, &block->reject_};
+
+   block->resolve_.BindSharedFromThis(resolve);
+   block->reject_.BindSharedFromThis(reject);
+
    return std::make_tuple(std::move(resolver), std::move(resolve), std::move(reject));
 }
 
@@ -103,9 +134,9 @@ Resolver<T>::Resolve(TT&& value) noexcept(false) {
         }
 
         auto const promise = promise_.lock();
-        if (!promise) {  // GCOVR_EXCL_BR_LINE
+        if (!promise) {              // GCOVR_EXCL_BR_LINE
            resolving_.store(false);  // GCOVR_EXCL_LINE
-           return false;  // GCOVR_EXCL_LINE
+           return false;             // GCOVR_EXCL_LINE
         }
 
         try {
@@ -113,7 +144,7 @@ Resolver<T>::Resolve(TT&& value) noexcept(false) {
 
            assert(!resolved_.load());
            assert(!exception_);
-           ResolverValue<T>::value_ = std::make_unique<T>(std::forward<TT>(value));
+           ResolverValue<T>::value_.emplace(std::forward<TT>(value));
            resolved_.store(true);
 
            promise->OnResolved(lock);
@@ -151,9 +182,9 @@ Resolver<T>::Resolve() noexcept(false) {
         }
 
         auto const promise = promise_.lock();
-        if (!promise) {  // GCOVR_EXCL_BR_LINE
+        if (!promise) {              // GCOVR_EXCL_BR_LINE
            resolving_.store(false);  // GCOVR_EXCL_LINE
-           return false;  // GCOVR_EXCL_LINE
+           return false;             // GCOVR_EXCL_LINE
         }
 
         std::unique_lock lock{promise->mutex_};
@@ -203,9 +234,9 @@ Resolver<T>::Reject(std::exception_ptr exception) noexcept(false) {
         }
 
         auto const promise = promise_.lock();
-        if (!promise) {  // GCOVR_EXCL_BR_LINE
+        if (!promise) {              // GCOVR_EXCL_BR_LINE
            resolving_.store(false);  // GCOVR_EXCL_LINE
-           return false;  // GCOVR_EXCL_LINE
+           return false;             // GCOVR_EXCL_LINE
         }
 
         std::unique_lock lock{promise->mutex_};

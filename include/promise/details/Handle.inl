@@ -132,17 +132,17 @@ Handle<T, WITH_RESOLVER>::PromiseType::final_suspend() noexcept {
    }};
 
    if (delayed_return_) {
-      auto const delayed_return = std::move(*delayed_return_);
-      delayed_return_           = std::nullopt;
+      auto delayed_return = std::move(*delayed_return_);
+      delayed_return_     = std::nullopt;
 
       if constexpr (IS_VOID) {
          parent_->resolver_->Reject(std::move(delayed_return));
       } else {
-         if (std::holds_alternative<std::exception_ptr>(delayed_return)) {
-            parent_->resolver_->Reject(std::get<std::exception_ptr>(delayed_return));
+         if (delayed_return.exception_) {
+            parent_->resolver_->Reject(std::move(delayed_return.exception_));
          } else {
             assert(!WITH_RESOLVER && "Resolver promises must not return values");
-            parent_->resolver_->Resolve(std::move(*std::get<std::unique_ptr<T>>(delayed_return)));
+            parent_->resolver_->Resolve(std::move(*delayed_return.value_));
          }
       }
    } else if constexpr (IS_VOID && !WITH_RESOLVER) {
@@ -162,7 +162,7 @@ void
 Handle<T, WITH_RESOLVER>::PromiseType::unhandled_exception() noexcept {
    assert(!delayed_return_);
 
-   delayed_return_ = std::current_exception();
+   delayed_return_.emplace(std::current_exception());
 }
 
 template <class T, bool WITH_RESOLVER>

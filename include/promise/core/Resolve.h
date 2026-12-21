@@ -24,6 +24,8 @@ SOFTWARE.
 
 #pragma once
 
+#include "EnableSharedFromThis.h"
+
 #include <cassert>
 #include <memory>
 #include <type_traits>
@@ -31,8 +33,17 @@ SOFTWARE.
 
 namespace promise {
 
+/** @brief Forward declaration of the resolver state backing a resolve handle. */
 template <class T>
 class Resolver;
+
+namespace details {
+
+/** @brief Forward declaration of the single-allocation resolver block. */
+template <class T>
+struct ResolverBlock;
+
+}  // namespace details
 
 /**
  * @brief Resolver handle used to resolve a promise with a value.
@@ -44,7 +55,7 @@ class Resolve;
  * @brief Resolver for Promise<void>.
  */
 template <>
-class Resolve<void> : public std::enable_shared_from_this<Resolve<void>> {
+class Resolve<void> : public EnableSharedFromThis<Resolve<void>> {
 private:
    /**
     * @brief Construct a void resolver from an implementation callback.
@@ -52,6 +63,27 @@ private:
     * @param resolver Shared resolver state.
     */
    Resolve(std::shared_ptr<Resolver<void>> resolver) noexcept;
+
+   /**
+    * @brief Construct a void resolver owned by a resolver (non-owning back-reference).
+    *
+    * @param resolver Resolver shared state.
+    */
+   explicit Resolve(Resolver<void>* resolver) noexcept;
+
+   /**
+    * @brief Get the non-owning resolver back-reference.
+    *
+    * @return Pointer to the resolver state this handle forwards to.
+    */
+   [[nodiscard]] Resolver<void>* GetResolver() const noexcept;
+
+   /** @brief Grants resolver state access to the owning-constructors. */
+   template <class U>
+   friend class Resolver;
+   /** @brief Grants the resolver block access to the owning-constructors. */
+   template <class U>
+   friend struct details::ResolverBlock;
 
 public:
    /**
@@ -90,7 +122,10 @@ public:
    operator bool() const noexcept;
 
 private:
-   std::shared_ptr<Resolver<void>> resolver_;
+   /** @brief Shared ownership of the resolver state (legacy standalone path). */
+   std::shared_ptr<Resolver<void>> resolver_{};
+   /** @brief Non-owning back-reference to the resolver state used for resolution. */
+   Resolver<void>* raw_resolver_{nullptr};
 };
 
 /**
@@ -98,7 +133,7 @@ private:
  */
 template <class T>
    requires(!std::is_void_v<T>)
-class Resolve<T> : public std::enable_shared_from_this<Resolve<T>> {
+class Resolve<T> : public EnableSharedFromThis<Resolve<T>> {
 private:
    /**
     * @brief Construct a value resolver from an implementation callback.
@@ -106,6 +141,27 @@ private:
     * @param resolver Shared resolver state.
     */
    Resolve(std::shared_ptr<Resolver<T>> resolver) noexcept;
+
+   /**
+    * @brief Construct a value resolver owned by a resolver (non-owning back-reference).
+    *
+    * @param resolver Resolver shared state.
+    */
+   explicit Resolve(Resolver<T>* resolver) noexcept;
+
+   /**
+    * @brief Get the non-owning resolver back-reference.
+    *
+    * @return Pointer to the resolver state this handle forwards to.
+    */
+   [[nodiscard]] Resolver<T>* GetResolver() const noexcept;
+
+   /** @brief Grants resolver state access to the owning-constructors. */
+   template <class U>
+   friend class Resolver;
+   /** @brief Grants the resolver block access to the owning-constructors. */
+   template <class U>
+   friend struct details::ResolverBlock;
 
 public:
    /**
@@ -146,7 +202,10 @@ public:
    operator bool() const noexcept;
 
 private:
-   std::shared_ptr<Resolver<T>> resolver_;
+   /** @brief Shared ownership of the resolver state (legacy standalone path). */
+   std::shared_ptr<Resolver<T>> resolver_{};
+   /** @brief Non-owning back-reference to the resolver state used for resolution. */
+   Resolver<T>* raw_resolver_{nullptr};
 };
 
 }  // namespace promise

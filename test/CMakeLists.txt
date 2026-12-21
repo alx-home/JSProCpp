@@ -41,6 +41,7 @@ file(GLOB_RECURSE JSPROCPP_TEST_SOURCES CONFIGURE_DEPENDS
    "${CMAKE_CURRENT_SOURCE_DIR}/Synchronization/*.cpp"
    "${CMAKE_CURRENT_SOURCE_DIR}/MessageQueue/*.cpp"
    "${CMAKE_CURRENT_SOURCE_DIR}/Pool/*.cpp"
+   "${CMAKE_CURRENT_SOURCE_DIR}/Memory/*.cpp"
 )
 
 add_executable(JSProCpp_test ${JSPROCPP_TEST_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/Main.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiation.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/ExplicitInstantiationOptOut.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/WindowsMacroSafety.cpp")

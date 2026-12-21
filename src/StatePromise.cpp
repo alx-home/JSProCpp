@@ -24,43 +24,20 @@ SOFTWARE.
 
 #include "StatePromise.h"
 
-#include "promise.h"
+#include <promise.h>
 
 #include <cassert>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 /**
  * @brief Constructs a new StatePromise with a fresh promise state.
- * @throws std::bad_alloc When allocating the internal promises or handles fails.
+ *
+ * The initial state is neither ready nor done. Internal wait cycles are allocated lazily on
+ * the first waiter.
  */
-StatePromise::StatePromise() noexcept(false)
-   : StatePromise(
-       [] {  // GCOVR_EXCL_LINE
-          auto [promise, resolve, reject] = Promise<void>::Create();
-          return std::make_tuple(std::move(promise), resolve, reject);
-       }(),
-       [] {  // GCOVR_EXCL_LINE
-          auto [promise, resolve, reject] = Promise<void>::Create();
-          return std::make_tuple(std::move(promise), resolve, reject);
-       }()
-     ) {}
-
-/** @brief Constructs a StatePromise from pre-created promise components. */
-StatePromise::StatePromise(
-  std::tuple<
-    Promise<void>,
-    std::shared_ptr<promise::Resolve<void>>,
-    std::shared_ptr<promise::Reject>>&& ready_promise,
-  std::tuple<
-    Promise<void>,
-    std::shared_ptr<promise::Resolve<void>>,
-    std::shared_ptr<promise::Reject>>&& done_promise
-) noexcept
-   : ready_promise_(std::move(std::get<0>(ready_promise)))
-   , ready_resolve_(std::move(std::get<1>(ready_promise)))
-   , done_promise_(std::move(std::get<0>(done_promise)))
-   , done_resolve_(std::move(std::get<1>(done_promise))) {}
+StatePromise::StatePromise() noexcept(false) = default;
 
 /**
  * @brief Marks the state promise as done during destruction.
@@ -70,13 +47,56 @@ StatePromise::StatePromise(
 StatePromise::~StatePromise() noexcept(false) { Done(); }
 
 /**
+ * @brief Returns the wait cycle for a state, creating it on first use.
+ *
+ * Must be called with `mutex_` held.
+ *
+ * @param slot Storage of the cycle for the queried state.
+ * @param resolver Resolver associated with @p slot.
+ * @param reached Whether the state is already reached.
+ *
+ * @return Pair of the cycle promise and an optional resolver to invoke outside the lock.
+ *
+ * @throws std::bad_alloc When allocating a missing cycle fails.
+ */
+std::pair<Promise<void>, std::shared_ptr<promise::Resolve<void>>>
+StatePromise::Cycle(
+  std::optional<Promise<void>>&            slot,
+  std::shared_ptr<promise::Resolve<void>>& resolver,
+  bool                                     reached
+) const noexcept(false) {
+   if (!slot) {
+      auto [promise, new_resolve, _] = Promise<void>::Create();
+
+      slot     = std::move(promise);
+      resolver = std::move(new_resolve);
+
+      if (reached) {
+         // The state was reached before anyone waited: hand the resolver back so the caller can
+         // resolve the cycle once the lock is released.
+         return {*slot, resolver};
+      }
+   }
+
+   return {*slot, nullptr};
+}
+
+/**
  * @brief Get the promise resolved when Ready() is called.
  * @throws std::system_error When locking the StatePromise mutex fails.
  */
 Promise<void>
 StatePromise::WaitReady() const noexcept(false) {
-   std::scoped_lock lock{mutex_};
-   return ready_promise_;
+   auto [promise, resolve] = [this] {
+      std::scoped_lock lock{mutex_};
+      return Cycle(ready_promise_, ready_resolve_, done_ || ready_);
+   }();
+
+   if (resolve) {
+      (*resolve)();
+   }
+
+   return promise;
 }
 
 /**
@@ -85,8 +105,16 @@ StatePromise::WaitReady() const noexcept(false) {
  */
 Promise<void>
 StatePromise::WaitDone() const noexcept(false) {
-   std::scoped_lock lock{mutex_};
-   return done_promise_;
+   auto [promise, resolve] = [this] {
+      std::scoped_lock lock{mutex_};
+      return Cycle(done_promise_, done_resolve_, done_);
+   }();
+
+   if (resolve) {
+      (*resolve)();
+   }
+
+   return promise;
 }
 
 /**
@@ -96,10 +124,23 @@ StatePromise::WaitDone() const noexcept(false) {
  */
 Promise<void>
 StatePromise::Wait() const noexcept(false) {
-   auto [done, ready] = [this] {
+   auto [done, ready, done_resolve, ready_resolve] = [this] {
       std::scoped_lock lock{mutex_};
-      return std::make_pair(done_promise_, ready_promise_);
+      auto [done, done_resolve]   = Cycle(done_promise_, done_resolve_, done_);
+      auto [ready, ready_resolve] = Cycle(ready_promise_, ready_resolve_, done_ || ready_);
+
+      return std::make_tuple(
+        std::move(done), std::move(ready), std::move(done_resolve), std::move(ready_resolve)
+      );
    }();
+
+   if (done_resolve) {
+      (*done_resolve)();
+   }
+
+   if (ready_resolve) {
+      (*ready_resolve)();
+   }
 
    return promise::Race(std::move(done), std::move(ready));
 }
@@ -111,10 +152,23 @@ StatePromise::Wait() const noexcept(false) {
  */
 Promise<void>
 StatePromise::WaitWithReject() const noexcept(false) {
-   auto [done, ready] = [this] {
+   auto [done, ready, done_resolve, ready_resolve] = [this] {
       std::scoped_lock lock{mutex_};
-      return std::make_pair(done_promise_, ready_promise_);
+      auto [done, done_resolve]   = Cycle(done_promise_, done_resolve_, done_);
+      auto [ready, ready_resolve] = Cycle(ready_promise_, ready_resolve_, done_ || ready_);
+
+      return std::make_tuple(
+        std::move(done), std::move(ready), std::move(done_resolve), std::move(ready_resolve)
+      );
    }();
+
+   if (done_resolve) {
+      (*done_resolve)();
+   }
+
+   if (ready_resolve) {
+      (*ready_resolve)();
+   }
 
    // `std::move(done).Then(...)` consumes the snapshot: a pending Promise copy destroyed at the
    // end of this function would block in its destructor.
@@ -133,10 +187,14 @@ StatePromise::WaitWithReject() const noexcept(false) {
  */
 [[nodiscard]] Promise<void>
 StatePromise::WaitDoneWithReject() const noexcept(false) {
-   auto done = [this] {  // GCOVR_EXCL_LINE
+   auto [done, resolve] = [this] {
       std::scoped_lock lock{mutex_};
-      return done_promise_;
+      return Cycle(done_promise_, done_resolve_, done_);
    }();
+
+   if (resolve) {
+      (*resolve)();
+   }
 
    return std::move(done).Then([] {
       throw End();
@@ -160,6 +218,10 @@ StatePromise::Ready() noexcept(false) {
 
       ready_  = true;
       resolve = ready_resolve_;
+   }
+
+   if (!resolve) {
+      return;
    }
 
    // Outside the lock: resolving resumes waiters synchronously and they may call back into this
@@ -195,10 +257,11 @@ StatePromise::Done() noexcept(false) {
 
    // Resolve done before ready for WaitWithReject() to reject with End() instead of resolving with
    // void.
-   (*done)();
+   if (done) {
+      (*done)();
+   }
 
-   if (resolve_ready) {
-      assert(ready);
+   if (resolve_ready && ready) {
       (*ready)();
    }
 }
@@ -215,6 +278,9 @@ StatePromise::IsDone() const noexcept(false) {
 
 /**
  * @brief Resets the promises to their initial pending state.
+ *
+ * Only cycles that exist are replaced; when no waiter ever asked for a cycle, Reset() performs
+ * no allocation.
  * @throws std::system_error When locking the StatePromise mutex fails.
  * @throws std::bad_alloc When allocating the next-cycle promises fails.
  */
@@ -227,29 +293,34 @@ StatePromise::Reset() noexcept(false) {
       std::scoped_lock lock{mutex_};
 
       if (done_) {
-         auto [new_ready, new_ready_resolve, new_ready_reject] = Promise<void>::Create();
-         auto [new_done, new_done_resolve, new_done_reject]    = Promise<void>::Create();
-         (void)new_ready_reject;
-         (void)new_done_reject;
+         if (ready_promise_) {
+            auto [promise, resolve, _] = Promise<void>::Create();
 
-         retired_ready.emplace(std::move(ready_promise_));
-         retired_done.emplace(std::move(done_promise_));
+            retired_ready.emplace(std::move(*ready_promise_));
+            ready_promise_.emplace(std::move(promise));
+            ready_resolve_ = std::move(resolve);
+         }
 
-         ready_promise_ = std::move(new_ready);
-         ready_resolve_ = std::move(new_ready_resolve);
-         done_promise_  = std::move(new_done);
-         done_resolve_  = std::move(new_done_resolve);
-         ready_         = false;
-         done_          = false;
+         if (done_promise_) {
+            auto [promise, resolve, _] = Promise<void>::Create();
+
+            retired_done.emplace(std::move(*done_promise_));
+            done_promise_.emplace(std::move(promise));
+            done_resolve_ = std::move(resolve);
+         }
+
+         ready_ = false;
+         done_  = false;
       } else if (ready_) {
-         auto [new_ready, new_ready_resolve, new_ready_reject] = Promise<void>::Create();
-         (void)new_ready_reject;
+         if (ready_promise_) {
+            auto [promise, resolve, _] = Promise<void>::Create();
 
-         retired_ready.emplace(std::move(ready_promise_));
+            retired_ready.emplace(std::move(*ready_promise_));
+            ready_promise_.emplace(std::move(promise));
+            ready_resolve_ = std::move(resolve);
+         }
 
-         ready_promise_ = std::move(new_ready);
-         ready_resolve_ = std::move(new_ready_resolve);
-         ready_         = false;
+         ready_ = false;
       }
    }
 

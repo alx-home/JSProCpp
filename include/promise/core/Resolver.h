@@ -29,6 +29,7 @@ SOFTWARE.
 #include <cassert>
 #include <exception>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utils/Scoped.h>
 #include <variant>
@@ -41,19 +42,31 @@ class Handle;
 template <class T>
 class ValuePromise;
 
+namespace details {
+
+/**
+ * @brief Single-allocation block holding a resolver and its resolve/reject handles.
+ *
+ * @tparam T Promise value type.
+ */
+template <class T>
+struct ResolverBlock;
+
+}  // namespace details
+
 /**
  * @brief Helper template to store resolver values.
  *
  * @tparam T The value type to store.
  *
- * This template provides a way to store values of type T in a unique_ptr
+ * This template provides a way to store values of type T in a std::optional
  * to handle the case where T itself is optional.
  */
 template <class T>
 struct ResolverValue {
-   // unique_ptr to handle std::optional<std::optional>...
+   // std::optional to handle std::optional<std::optional>...
    /** @brief Storage for the resolved value. */
-   std::unique_ptr<T> value_{};
+   std::optional<T> value_{};
 };
 
 /**
@@ -74,16 +87,19 @@ struct ResolverValue<void> {
  * @tparam T Promise value type.
  */
 template <class T>
-class Resolver
-   : public std::enable_shared_from_this<Resolver<T>>
-   , private ResolverValue<T> {
+class Resolver : private ResolverValue<T> {
 public:
    /** @brief Weak reference to resolver-backed or direct promise state. */
    using Promise = std::
      variant<std::weak_ptr<details::Promise<T, true>>, std::weak_ptr<details::Promise<T, false>>>;
 
 private:
+   /** @brief Construct an empty resolver state. */
    Resolver() noexcept = default;
+
+   /** @brief Grants the single-allocation resolver block access to the constructor. */
+   template <class>
+   friend struct details::ResolverBlock;
 
 public:
    /** @brief Virtual destructor for shared resolver state. */

@@ -26,7 +26,9 @@ SOFTWARE.
 
 #include "core.h"
 
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 
 /**
@@ -39,6 +41,8 @@ SOFTWARE.
  *   - Call Ready() to signal the ready state (non-terminal).
  *   - Call Done() to signal the done state (terminal, unblocks all waiters).
  *   - WaitReady(), WaitDone(), Wait(), WaitWithReject() provide fine-grained awaitable handles.
+ * - Wait cycles are created lazily on the first waiter, so Ready()/Done() with no waiters
+ *   perform no allocation.
  *   - Reset() returns the state to its initial (not ready, not done) form for reuse.
  *   - IsDone() checks if the done state has been reached.
  *
@@ -70,7 +74,8 @@ public:
    /**
     * @brief Constructs a new StatePromise with a fresh promise state.
     *
-    * The initial state is neither ready nor done.
+    * The initial state is neither ready nor done. Internal wait cycles are allocated lazily on
+    * the first waiter.
     * @throws std::bad_alloc When allocating the internal promises or handles fails.
     */
    StatePromise() noexcept(false);
@@ -172,22 +177,26 @@ public:
    [[nodiscard]] bool IsDone() const noexcept(false);
 
 private:
-   /** @brief Constructs a StatePromise from pre-created promise components.
+   /**
+    * @brief Returns the wait cycle for a state, creating it on first use.
     *
-    * @param ready_promise Tuple containing the ready promise, resolve callback, and reject
-    * callback.
-    * @param done_promise Tuple containing the done promise, resolve callback, and reject callback
+    * Must be called with `mutex_` held. The optional resolver in the result is set when the state
+    * is already reached and the freshly created cycle must be resolved by the caller after
+    * releasing the lock.
+    *
+    * @param slot Storage of the cycle for the queried state.
+    * @param resolver Resolver associated with @p slot.
+    * @param reached Whether the state is already reached.
+    *
+    * @return Pair of the cycle promise and an optional resolver to invoke outside the lock.
+    *
+    * @throws std::bad_alloc When allocating a missing cycle fails.
     */
-   StatePromise(
-     std::tuple<
-       Promise<void>,
-       std::shared_ptr<promise::Resolve<void>>,
-       std::shared_ptr<promise::Reject>>&& ready_promise,
-     std::tuple<
-       Promise<void>,
-       std::shared_ptr<promise::Resolve<void>>,
-       std::shared_ptr<promise::Reject>>&& done_promise
-   ) noexcept;
+   [[nodiscard]] std::pair<Promise<void>, std::shared_ptr<promise::Resolve<void>>> Cycle(
+     std::optional<Promise<void>>&            slot,
+     std::shared_ptr<promise::Resolve<void>>& resolver,
+     bool                                     reached
+   ) const noexcept(false);
 
    /** @brief Protects the logical state and promise/resolver members. */
    mutable std::mutex mutex_;
@@ -197,9 +206,13 @@ private:
    /** @brief Logical state of the current cycle; guarded by `mutex_`. */
    bool done_{false};
 
-   Promise<void>                           ready_promise_;
-   std::shared_ptr<promise::Resolve<void>> ready_resolve_;
+   /** @brief Wait cycle resolved by Ready(); created lazily on first waiter. */
+   mutable std::optional<Promise<void>> ready_promise_{};
+   /** @brief Resolver for @ref ready_promise_; empty when no ready cycle exists. */
+   mutable std::shared_ptr<promise::Resolve<void>> ready_resolve_{};
 
-   Promise<void>                           done_promise_;
-   std::shared_ptr<promise::Resolve<void>> done_resolve_;
+   /** @brief Wait cycle resolved by Done(); created lazily on first waiter. */
+   mutable std::optional<Promise<void>> done_promise_{};
+   /** @brief Resolver for @ref done_promise_; empty when no done cycle exists. */
+   mutable std::shared_ptr<promise::Resolve<void>> done_resolve_{};
 };

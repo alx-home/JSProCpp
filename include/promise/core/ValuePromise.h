@@ -88,7 +88,7 @@ public:
    [[nodiscard]] ref_or_void_t<T> GetValue(this SELF&& self, Lock lock) noexcept {
       (void)lock;
       assert(self.resolver_);
-      assert(self.resolver_->value_);
+      assert(self.resolver_->value_.has_value());
       return *self.resolver_->value_;
    }
 
@@ -118,7 +118,7 @@ public:
    [[nodiscard]] bool IsResolved(this SELF&& self, Lock lock) noexcept {
       (void)lock;
       assert(self.resolver_);
-      return self.resolver_->value_ != nullptr;
+      return self.resolver_->value_.has_value();
    }
 
    /**

@@ -24,7 +24,7 @@ SOFTWARE.
 
 #include "Mutex.h"
 
-#include "promise.h"
+#include <promise.h>
 
 #include <algorithm>
 #include <atomic>
@@ -35,6 +35,7 @@ SOFTWARE.
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 namespace promise::detail {
@@ -182,13 +183,12 @@ struct LockGuardState : std::enable_shared_from_this<LockGuardState> {
  * @brief Holds the inner acquisition of a forwarding operation so outer cancellation can reach it.
  */
 struct CancelSlot {
-   std::mutex                     mutex_{};
-   bool                           cancelled_{false};
-   std::shared_ptr<Promise<void>> inner_{};
+   std::mutex                   mutex_{};
+   bool                         cancelled_{false};
+   std::optional<Promise<void>> inner_{};
 
    /** @brief Record the inner promise so later cancellation can reach it.
     * @param promise Inner acquisition promise.
-    * @throws std::bad_alloc When allocating the stored promise handle fails.
     * @throws std::system_error When locking the slot fails.
     */
    void Set(Promise<void> const& promise) noexcept(false) {
@@ -198,7 +198,7 @@ struct CancelSlot {
          if (cancelled_) {
             cancel_now = true;
          } else {
-            inner_ = std::make_shared<Promise<void>>(promise);
+            inner_.emplace(promise);
          }
       }
 
@@ -209,11 +209,12 @@ struct CancelSlot {
 
    /** @brief Cancel the recorded inner promise, if any. */
    void Cancel() noexcept {
-      std::shared_ptr<Promise<void>> target{};
+      std::optional<Promise<void>> target{};
       {
          std::scoped_lock lock{mutex_};
          cancelled_ = true;
          target     = std::move(inner_);
+         inner_.reset();
       }
 
       if (target) {
@@ -222,18 +223,41 @@ struct CancelSlot {
    }
 };
 
+namespace {
+
+/**
+ * @brief Returns the shared exception used when a lock wait is cancelled.
+ *
+ * @return Reference to the process-wide cancellation exception pointer.
+ */
+std::exception_ptr const&
+CancelReason() noexcept {
+   static std::exception_ptr const REASON =
+     std::make_exception_ptr(Exception{"Mutex lock wait cancelled"});
+
+   return REASON;
+}
+
+/**
+ * @brief Returns the shared exception used when a lock outlives its mutex.
+ *
+ * @return Reference to the process-wide destroyed-mutex exception pointer.
+ */
+std::exception_ptr const&
+DestroyedReason() noexcept {
+   static std::exception_ptr const REASON = std::make_exception_ptr(Exception{"Mutex destroyed"});
+   return REASON;
+}
+
+}  // namespace
+
 Promise<void>
 MutexState::Lock() noexcept(false) {
    auto [promise, resolve, reject] = Promise<void>::Create();
 
-   auto waiter               = std::make_shared<Waiter>();
-   waiter->resolve_          = std::move(resolve);
-   waiter->reject_           = std::move(reject);
-   waiter->cancel_reason_    = std::make_exception_ptr(Exception{"Mutex lock wait cancelled"});
-   waiter->destroyed_reason_ = std::make_exception_ptr(Exception{"Mutex destroyed"});
-
-   bool acquired_now = false;
-   bool was_closed   = false;
+   bool                    acquired_now = false;
+   bool                    was_closed   = false;
+   std::shared_ptr<Waiter> waiter{};
    {
       std::scoped_lock lock{mutex_};
       if (closed_) {
@@ -242,13 +266,18 @@ MutexState::Lock() noexcept(false) {
          owned_       = true;
          acquired_now = true;
       } else {
+         waiter                    = std::make_shared<Waiter>();
+         waiter->resolve_          = std::move(resolve);
+         waiter->reject_           = std::move(reject);
+         waiter->cancel_reason_    = CancelReason();
+         waiter->destroyed_reason_ = DestroyedReason();
          waiters_.push_back(waiter);
       }
    }
 
    if (was_closed) {
       try {
-         (*waiter->reject_)(waiter->destroyed_reason_);
+         (*reject)(DestroyedReason());
       } catch (...) {  // GCOVR_EXCL_LINE
       }
 
@@ -257,7 +286,7 @@ MutexState::Lock() noexcept(false) {
 
    if (acquired_now) {
       try {
-         (*waiter->resolve_)();
+         (*resolve)();
       } catch (...) {  // GCOVR_EXCL_LINE
       }
 
@@ -625,9 +654,9 @@ LockGuardState::Lock() noexcept(false) {
 
    auto self = shared_from_this();
    try {
-      auto inner = std::make_shared<Promise<void>>(mutex_state_->Lock());
+      auto inner = mutex_state_->Lock();
 
-      auto chained = (*inner).Then([self]() {
+      auto chained = inner.Then([self]() {
          if (!self->TryMarkOwned()) {
             // The guard was destroyed while the acquisition was in flight: nobody is left to
             // unlock, so release the lock again immediately.
@@ -644,11 +673,11 @@ LockGuardState::Lock() noexcept(false) {
 
       try {
          result.OnAbandon([inner](bool) noexcept {
-            inner->Cancel();
+            inner.Cancel();
          });
-      } catch (...) {      // GCOVR_EXCL_LINE
-         inner->Cancel();  // GCOVR_EXCL_LINE
-         throw;            // GCOVR_EXCL_LINE
+      } catch (...) {     // GCOVR_EXCL_LINE
+         inner.Cancel();  // GCOVR_EXCL_LINE
+         throw;           // GCOVR_EXCL_LINE
       }
 
       return result;
@@ -725,9 +754,9 @@ LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) noexcept
 
    auto [promise, resolve, reject] = Promise<LockGuard>::Create();
 
-   auto inner = std::make_shared<Promise<void>>(guard->Lock());
+   auto inner = guard->Lock();
 
-   auto chain = (*inner)
+   auto chain = inner
                   .Then([guard, resolve = std::move(resolve)]() mutable {  // GCOVR_EXCL_BR_LINE
                      (*resolve)(std::move(*guard));
                   })
@@ -737,23 +766,13 @@ LockGuard::Create(Mutex& mutex, bool defer_lock, UnlockCallback unlock) noexcept
 
    // Keep the inner handle and the continuation chain alive for as long as the returned promise
    // exists; dropping the returned promise cancels the queued acquisition through `inner`.
-   struct Bridge {
-      Bridge(std::shared_ptr<Promise<void>> inner_handle, Promise<void>&& continuation) noexcept
-         : inner_(std::move(inner_handle))
-         , chain_(std::move(continuation)) {}
-
-      std::shared_ptr<Promise<void>> inner_{};
-      Promise<void>                  chain_;
-   };
-   auto bridge = std::make_shared<Bridge>(inner, std::move(chain));
-
    try {
-      promise.OnAbandon([bridge](bool) noexcept {
-         bridge->inner_->Cancel();
+      promise.OnAbandon([inner, chain = std::move(chain)](bool) noexcept {
+         inner.Cancel();
       });
-   } catch (...) {               // GCOVR_EXCL_LINE
-      bridge->inner_->Cancel();  // GCOVR_EXCL_LINE
-      throw;                     // GCOVR_EXCL_LINE
+   } catch (...) {     // GCOVR_EXCL_LINE
+      inner.Cancel();  // GCOVR_EXCL_LINE
+      throw;           // GCOVR_EXCL_LINE
    }
 
    return promise;

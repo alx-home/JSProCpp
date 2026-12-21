@@ -37,7 +37,30 @@ namespace promise {
 template <class T>
    requires(!std::is_void_v<T>)
 Resolve<T>::Resolve(std::shared_ptr<Resolver<T>> resolver) noexcept
-   : resolver_(std::move(resolver)) {}
+   : resolver_(std::move(resolver))
+   , raw_resolver_(resolver_.get()) {}
+
+/**
+ * @brief Construct a value resolver owned by a resolver (non-owning back-reference).
+ *
+ * @param resolver Resolver shared state.
+ */
+template <class T>
+   requires(!std::is_void_v<T>)
+Resolve<T>::Resolve(Resolver<T>* resolver) noexcept
+   : raw_resolver_(resolver) {}
+
+/**
+ * @brief Get the non-owning resolver back-reference.
+ *
+ * @return Pointer to the resolver state this handle forwards to.
+ */
+template <class T>
+   requires(!std::is_void_v<T>)
+Resolver<T>*
+Resolve<T>::GetResolver() const noexcept {
+   return raw_resolver_;
+}
 
 /**
  * @brief Resolve the promise with a value.
@@ -52,7 +75,7 @@ template <class T2>
    requires(std::convertible_to<T2, T>)
 bool
 Resolve<T>::operator()(T2&& value) const noexcept(false) {
-   return resolver_->Resolve(std::forward<T2>(value));
+   return raw_resolver_->Resolve(std::forward<T2>(value));
 }
 
 /**
@@ -63,7 +86,7 @@ template <class T>
    requires(!std::is_void_v<T>)
 Resolve<T>::
 operator bool() const noexcept {
-   return resolver_->Done();
+   return raw_resolver_->Done();
 }
 
 template <class T>

@@ -995,15 +995,10 @@ Promise<T, WITH_RESOLVER>::CreateImpl(FUN&& func, ARGS&&... args) noexcept(false
       explicit FunctionImpl(std::remove_cvref_t<FUN>&& value) noexcept(false)
          : func_(std::move(value)) {}
 
-      mutable std::remove_cvref_t<FUN>     func_;
-      std::shared_ptr<promise::Resolve<T>> resolve_;
-      std::shared_ptr<promise::Reject>     reject_;
+      mutable std::remove_cvref_t<FUN> func_;
    };
    auto holder                      = std::make_unique<FunctionImpl>(std::forward<FUN>(func));
    auto [resolver, resolve, reject] = promise::Resolver<T>::Create();
-
-   holder->resolve_ = resolve;
-   holder->reject_  = reject;
 
    WPromise promise =
      InvokeWithResolvers<T>(holder->func_, *resolve, *reject, std::forward<ARGS>(args)...);
