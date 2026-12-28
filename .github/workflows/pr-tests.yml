@@ -23,8 +23,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  COVERAGE_LINE_MIN: "75"
-  COVERAGE_BRANCH_MIN: "33"
+  COVERAGE_LINE_MIN: "95"
+  COVERAGE_BRANCH_MIN: "85"
 
 jobs:
   promise-tests:

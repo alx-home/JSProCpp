@@ -25,7 +25,7 @@ set(JSPROCPP_CPP_UTILS_GIT_REPOSITORY "https://github.com/alx-home/cpp_utils.git
 # Pinned to a commit: a moving branch would make builds non-reproducible. Needs the Pool fix that
 # constructs the dispatcher's `done_`/`dispatch_cv_` before it starts the thread, otherwise TSan
 # reports a race on every run that creates a pool.
-set(JSPROCPP_CPP_UTILS_GIT_TAG "4b3b0f403e85121ccc10b05e6cbc05d49dd48e68" CACHE STRING "Git tag or branch used to fetch cpp_utils")
+set(JSPROCPP_CPP_UTILS_GIT_TAG "fe1e8c9f717f50d94de87a029e528324100f5a16" CACHE STRING "Git tag or branch used to fetch cpp_utils")
 
 if(NOT COMMAND win32_library OR NOT COMMAND win32_executable)
   if(NOT JSPROCPP_FETCH_BUILD_TOOLS)
