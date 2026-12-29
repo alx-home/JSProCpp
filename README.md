@@ -45,7 +45,7 @@
 
 <p align="center">
     <a href="https://github.com/alx-home/JSProCpp/wiki"><strong>Documentation wiki</strong></a> &middot;
-    <a href="https://github.com/alx-home/JSProCpp/wiki#quick-start"><strong>Quick start</strong></a> &middot;
+    <a href="https://github.com/alx-home/JSProCpp/wiki/Getting-Started#quick-start"><strong>Quick start</strong></a> &middot;
     <a href="examples"><strong>Examples</strong></a> &middot;
     <a href="https://github.com/alx-home/JSProCpp_exemples"><strong>Larger example repo</strong></a>
 </p>
@@ -215,18 +215,19 @@ The build fetches `alx-home::cpp_utils` and the `build_tools` CMake helpers auto
 
 ## Documentation lives in the wiki
 
-Install options, the complete API tour, the quick card and every edge case - collectives, resolver lifetimes, mutex cancellation, diagnostics, memory checking, cache variables and explicit instantiation - are in the **[JSProCpp wiki](https://github.com/alx-home/JSProCpp/wiki)**.
+Install options, the complete API tour, the quick card and every edge case - collectives, resolver lifetimes, mutex cancellation, diagnostics, memory checking, cache variables and explicit instantiation - are in the **[JSProCpp wiki](https://github.com/alx-home/JSProCpp/wiki)**, organised into focused pages like the JSProNet wiki.
 
-| Wiki section | What you will find |
+| Wiki page | What you will find |
 | --- | --- |
-| [Why this library exists](https://github.com/alx-home/JSProCpp/wiki#why-this-library-exists) | Positioning, feature map and the JS promise mental model |
-| [Install instructions](https://github.com/alx-home/JSProCpp/wiki#install-instructions) | Conan, vcpkg, FetchContent and useful cache variables |
-| [Quick start](https://github.com/alx-home/JSProCpp/wiki#quick-start) | Build-and-run commands, minimal chains and the quick card |
-| [Basic usage](https://github.com/alx-home/JSProCpp/wiki#basic-usage) | Coroutine capture rules, resolver-style promises and combinators |
-| [Async synchronization](https://github.com/alx-home/JSProCpp/wiki#promisemutex-and-promiselockguard-for-async-synchronization) | `promise::Mutex`/`LockGuard`, `CVPromise`, `StatePromise`, `promise::Pool` and `MessageQueue` |
-| [Type flow and state](https://github.com/alx-home/JSProCpp/wiki#type-flow-after-thencatch) | `Then`/`Catch`/`Finally` typing, introspection, `Detach` and `Watch` |
-| [Diagnostics and memory](https://github.com/alx-home/JSProCpp/wiki#diagnostics) | Logger, log levels, `OnAbandon`/`Cancel`, explicit instantiation and `Memcheck` |
-| [Build and tests](https://github.com/alx-home/JSProCpp/wiki#build) | CMake targets, examples and the test workflow |
+| [Home](https://github.com/alx-home/JSProCpp/wiki) | Overview, why JSProCpp exists, customisation map and project links |
+| [Getting started](https://github.com/alx-home/JSProCpp/wiki/Getting-Started) | Requirements, Conan/vcpkg/FetchContent install, quick start, basic usage, quick card and thread safety |
+| [Core API](https://github.com/alx-home/JSProCpp/wiki/Core-API) | `Promise` handles, `MakePromise`, capture lifetime, resolver-style promises, `All`/`Race` and introspection |
+| [Chaining and error handling](https://github.com/alx-home/JSProCpp/wiki/Chaining-and-Error-Handling) | `Then`, `Catch`, `Finally`, non-promise lambdas and `std::optional`/`std::variant` type flow |
+| [Async primitives](https://github.com/alx-home/JSProCpp/wiki/Async-Primitives) | `promise::Mutex`/`LockGuard`, `CVPromise`, `StatePromise`, `promise::Pool` and `MessageQueue` |
+| [Lifetime and diagnostics](https://github.com/alx-home/JSProCpp/wiki/Lifetime-and-Diagnostics) | `Detach`, `Watch`, cancellation, logger, memory checking, type erasure and explicit instantiation |
+| [Testing and coverage](https://github.com/alx-home/JSProCpp/wiki/Testing-and-Coverage) | Catch2 suite, allocation checks, sanitizers and CI coverage floors |
+| [Build](https://github.com/alx-home/JSProCpp/wiki/Build) | CMake targets, examples and cache variables |
+| [License](https://github.com/alx-home/JSProCpp/wiki/License) | MIT license text |
 
 **See it in action:** [`quick_start.cpp`](examples/quick_start.cpp), [`error_handling.cpp`](examples/error_handling.cpp), [`pool_dispatch.cpp`](examples/pool_dispatch.cpp), [`async_primitives.cpp`](examples/async_primitives.cpp) and the [larger example repository](https://github.com/alx-home/JSProCpp_exemples).
 
