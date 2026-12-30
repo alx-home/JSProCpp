@@ -20,7 +20,7 @@ option(JSPROCPP_ENABLE_LEGACY_WPROMISE "Expose the legacy WPromise alias for exi
 
 set(JSPROCPP_BUILD_TOOLS_GIT_REPOSITORY "https://github.com/alx-home/build_tools.git" CACHE STRING "Git repository used to fetch build_tools")
 # Pinned to a commit: a moving branch would make builds non-reproducible.
-set(JSPROCPP_BUILD_TOOLS_GIT_TAG "41a7abbb4869a84b1bb51262b8715a2a2506f0e8" CACHE STRING "Git tag or commit used to fetch build_tools")
+set(JSPROCPP_BUILD_TOOLS_GIT_TAG "66776d314aad402d4971d1e2087ef7760424d179" CACHE STRING "Git tag or commit used to fetch build_tools")
 set(JSPROCPP_CPP_UTILS_GIT_REPOSITORY "https://github.com/alx-home/cpp_utils.git" CACHE STRING "Git repository used to fetch cpp_utils")
 # Pinned to a commit: a moving branch would make builds non-reproducible. Needs the Pool fix that
 # constructs the dispatcher's `done_`/`dispatch_cv_` before it starts the thread, otherwise TSan
