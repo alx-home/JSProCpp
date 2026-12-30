@@ -20,12 +20,12 @@ option(JSPROCPP_ENABLE_LEGACY_WPROMISE "Expose the legacy WPromise alias for exi
 
 set(JSPROCPP_BUILD_TOOLS_GIT_REPOSITORY "https://github.com/alx-home/build_tools.git" CACHE STRING "Git repository used to fetch build_tools")
 # Pinned to a commit: a moving branch would make builds non-reproducible.
-set(JSPROCPP_BUILD_TOOLS_GIT_TAG "0446199aa96f0b299eb79a92aaeb27c98eb41143" CACHE STRING "Git tag or commit used to fetch build_tools")
+set(JSPROCPP_BUILD_TOOLS_GIT_TAG "8ba65cf9c9db442f6fa41e478acba3b14cc5b43f" CACHE STRING "Git tag or commit used to fetch build_tools")
 set(JSPROCPP_CPP_UTILS_GIT_REPOSITORY "https://github.com/alx-home/cpp_utils.git" CACHE STRING "Git repository used to fetch cpp_utils")
 # Pinned to a commit: a moving branch would make builds non-reproducible. Needs the Pool fix that
 # constructs the dispatcher's `done_`/`dispatch_cv_` before it starts the thread, otherwise TSan
 # reports a race on every run that creates a pool.
-set(JSPROCPP_CPP_UTILS_GIT_TAG "42ebf0014152e822b2b1a61fd536cba7433ad68c" CACHE STRING "Git tag or branch used to fetch cpp_utils")
+set(JSPROCPP_CPP_UTILS_GIT_TAG "2861c7d2ca4379a5dc70d19485f58edc8a114a94" CACHE STRING "Git tag or branch used to fetch cpp_utils")
 
 if(NOT COMMAND win32_library OR NOT COMMAND win32_executable)
   if(NOT JSPROCPP_FETCH_BUILD_TOOLS)
